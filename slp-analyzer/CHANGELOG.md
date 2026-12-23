@@ -1,0 +1,10 @@
+# Changelog
+
+- **1.7** Renamed to Bubble Theory SLP Analyzer (was Melee Lab). Saved data stays where it was.
+- **1.6** Version numbers: `--version`, the start-up line, the report and saved profiles.
+- **1.5** "When you decide" section, and decision timing for the overlay (v33.9 or later).
+- **1.4** `--look` picks a player by character and colour, for recordings without connect codes.
+- **1.3** Separate reports and profiles for other players with `--code`.
+- **1.2** Decisions by spacing and responses to options.
+- **1.1** Saves reaction times for the overlay.
+- **1.0** First version: spacing, execution, reaction window and decision points.

@@ -1,0 +1,170 @@
+"""pytest test_lab.py: checks on made-up players whose reaction time is known."""
+import numpy as np
+
+import events
+from reaction import LAGS, estimate
+
+
+def fake(delay, spread=3, games=60, per=10, follow=.5, guess=0.0, seed=0):
+    """Players who follow the opponent `delay` frames later in some cases, and drift otherwise."""
+    rng, out = np.random.default_rng(seed), []
+    for _ in range(games):
+        rows = []
+        for _ in range(per):
+            dx, ox = rng.uniform(-60, 60), rng.uniform(-60, 60)
+            way = int(rng.choice([-1, 0, 1], p=[.25, .5, .25]))
+            if way and rng.random() < .3:
+                way = -int(np.sign(ox)) or 1                 # tends to go to the middle
+            stick = np.zeros(len(LAGS))
+            value = np.sign(dx) * (rng.random() < .4)
+            t = max(1, rng.normal(delay, spread))
+            guessed = rng.random() < guess
+            for k, lag in enumerate(LAGS):
+                if rng.random() < .06:
+                    value = rng.choice([-1, 0, 1, np.sign(dx)])
+                stick[k] = value
+            if way and guessed:
+                stick[LAGS >= -10] = way
+            elif way and rng.random() < follow:
+                stick[LAGS >= t] = way
+            rows.append(["tech", way, dx, ox, rng.normal(), rng.normal(),
+                         [int(100 * v) for v in stick]])
+        out.append(rows)
+    return out
+
+
+def test_known_reaction_times():
+    for delay in (12, 16, 20, 25):
+        found = [estimate(fake(delay, seed=s), draws=100) for s in range(6)]
+        assert all(e["ok"] for e in found)
+        half = np.mean([e["half"] for e in found])
+        first = np.mean([e["first"] for e in found])
+        print(delay, "half", round(half, 1), "first", round(first, 1),
+              "range", [np.round(e["first_range"], 1).tolist() for e in found[:2]])
+        assert abs(half - delay) < 1.5                       # the typical reaction
+        assert delay - 7 < first < delay - 1                 # about two spreads quicker
+
+
+def test_random_play_gives_no_estimate():
+    assert sum(estimate(fake(16, follow=0, seed=s), draws=100)["ok"] for s in range(10)) <= 1
+
+
+def test_guessing_does_not_shorten_the_estimate():
+    e = estimate(fake(18, guess=.25, seed=3), draws=100)
+    assert e["ok"] and abs(e["half"] - 18) < 2.5 and e["guess"] > .1
+
+
+class P:
+    """A bare player for the event code."""
+    def __init__(self, n=200, **kw):
+        z = np.zeros(n)
+        for k in "x y age pct hitlag vy sx sy".split():
+            setattr(self, k, z.copy())
+        for k in "air lcancel buttons".split():
+            setattr(self, k, z.astype(int))
+        for k in "stun hurt held down gone ledge".split():
+            setattr(self, k, z.astype(bool))
+        self.state, self.face, self.char = np.full(n, 14), np.ones(n), 1
+        self.keys, self.boxes = {57: "dtilt"}, {57: {f: [[10, 2, 3]] for f in (7, 8, 9)}}
+        self.__dict__.update(kw)
+
+
+def tilt(distance, hit=False, punished=False):
+    me, op = P(), P()
+    op.x[:] = distance
+    me.state[50:78], me.age[50:78] = 57, np.arange(1, 29)
+    if hit:
+        me.hitlag[56:60] = op.hitlag[56:60] = 3
+        op.pct[56:] = 9
+    if punished:
+        me.hitlag[85:89] = op.hitlag[85:89] = 3
+        me.pct[85:] = 12
+    return events.attacks(me, op, 80)[0]
+
+
+def test_attack_outcomes():
+    assert tilt(12, hit=True)["outcome"] == "hit"
+    far = tilt(25)
+    assert (far["outcome"], far["way"]) == ("whiff", "in front") and 7 < far["gap"] < 9.5
+    assert tilt(25, punished=True)["punished"] and not far["punished"]
+
+
+def test_wavedash_and_idle():
+    me, op = P(), P()
+    me.state[50:53], me.state[53:55], me.state[55:65], me.state[70:90] = 24, 236, 43, 20
+    me.sx[53], me.sy[53] = .95, -.3
+    e = events.execution(me, op)
+    assert e["wavedash"][0][:2] == [0, 17.5]
+    assert e["idle"] == [["wavedash or waveland", 5]]
+
+
+def player_with_line(line, games=40, seed=0, answer=0.0):
+    """Someone who commits when closer than `line`, and shields `answer` more after an attack."""
+    from events import DECISIONS, SPAN, STEPS, BAND, EARLY, LATE
+    rng, out = np.random.default_rng(seed), []
+    for _ in range(games):
+        step = rng.integers(0, STEPS, 120)
+        chance = 1 / (1 + np.exp(((step + .5) * BAND - line) / 6))
+        kind = np.where(rng.random(120) < chance, DECISIONS.index("attack"), DECISIONS.index("dash in"))
+        near = lambda extra: [[9, 0, 1, float(rng.binomial(9, .1)), 1],
+                              [17, 0, 2, float(rng.binomial(17, .1 + extra)), 2]]
+        usual = np.zeros((STEPS, 3, 5))
+        for s in range(STEPS):
+            usual[s] = [[20, 0, 0, 0, 0], [180, 0, 20, 18, 20], [340, 0, 40, 34, 40]]
+        out.append({"habits": {"time": [600] * STEPS, "mine": list(zip(step.tolist(), kind.tolist())),
+                               "theirs": [[0, int(rng.integers(0, STEPS)), near(answer)] for _ in range(8)],
+                               "usual": usual.tolist()}})
+    assert EARLY.sum() == 9 and LATE.sum() == 17 and len(SPAN) == 33
+    return out
+
+
+def test_commit_line_is_found():
+    import habits
+    for line in (18, 27, 38):
+        c, lo, hi = habits.decisions(player_with_line(line))["lines"]["commit"]
+        assert abs(c - line) < 2.5 and lo < c < hi
+
+
+def test_responses_only_when_real():
+    import habits
+    row = habits.responses(player_with_line(25, answer=.12))[0]
+    assert habits.words(row) == ["shield more"]
+    false = sum(bool(habits.words(r)) for s in range(10)
+                for r in habits.responses(player_with_line(25, seed=s)))
+    assert false <= 1
+
+
+def test_look_names():
+    from types import SimpleNamespace as N
+    from replay import look
+    assert look(N(character=2, costume=3, name_tag="")) == "FOX GREEN"
+    assert look(N(character=2, costume=3, name_tag="ＡＢＣＤ")) == "FOX GREEN [ABCD]"
+    assert look(N(character=15, costume=4, name_tag=None)) == "JIGGLYPUFF YELLOW"
+
+
+def test_decision_timing_is_recovered():
+    import deciding as q
+    rng, games = np.random.default_rng(4), []
+    true = .15 * np.exp(-q.MID / 40)
+    what, gap = np.ones(len(q.DOING)), np.array([1.3, 1.0, .7])
+    what[1] = 1.6
+    for _ in range(60):
+        cells = []
+        for d in range(q.STEPS):
+            for w in range(len(q.DOING)):
+                for v in range(3):
+                    n = int(rng.integers(0, 12))
+                    cells.append([d, w, v, n, int(rng.binomial(n, min(1, true[d] * what[w] * gap[v])))])
+        games.append({"picking": {"cells": cells, "kinds": [[1, 0]] * 10}})
+    m = q.model(games)
+    assert np.allclose(m["chance"][1:-1] / true[1:-1], m["chance"][5] / true[5], rtol=.3)
+    assert 1.35 < m["what"][1] / m["what"][0] < 1.85 and 1.5 < m["gap"][0] / m["gap"][2] < 2.2
+    assert abs(m["rings"][q.NOW][0] - 40 * np.log(.15 / (np.log(2) / q.NOW))) < 12
+    assert q.ring(np.full(q.STEPS, .001), q.NOW) is None                 # someone who never hurries
+
+
+def test_version_is_in_the_changelog():
+    import pathlib
+    import ranges
+    text = pathlib.Path(ranges.__file__).with_name("CHANGELOG.md").read_text(encoding="utf-8")
+    assert text.split("**")[1] == ranges.VERSION
