@@ -1,2 +1,6 @@
 __pycache__/
 *.pyc
+ranges.json
+players/
+report*.html
+.pytest_cache/

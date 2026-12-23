@@ -5,6 +5,8 @@ import numpy as np
 import moves
 import reach
 
+VERSION = "33.12"                     # see CHANGELOG.md
+
 # The earliest frames in --contrast high when several characters are on screen.
 EARLY_COLOURS = {1: (255, 70, 200), 2: (40, 225, 240), 3: (255, 125, 20), 4: (190, 245, 50)}
 # No DI, the two strongest DI choices, the stick as held now, and the path once DI is done.
@@ -19,6 +21,21 @@ PORT_COLOURS = {1: (235, 55, 55), 2: (60, 125, 255), 3: (245, 195, 30), 4: (45, 
 
 def add_arguments(ap):
     ap.add_argument("--window", type=int, default=7, help="frames to look ahead (default 7)")
+    ap.add_argument("--display", choices=("heatmap", "bubble", "both"), default="heatmap",
+                    help="the reach heatmap, your own bubble, or both")
+    ap.add_argument("--me", type=int, choices=(1, 2, 3, 4), default=1, help="port the bubble goes on (default 1)")
+    ap.add_argument("--player", default="me",
+                    help="whose data shapes the bubble: me, or a connect code the Bubble Theory SLP Analyzer was run for")
+    ap.add_argument("--second", type=int, choices=(0, 1, 2, 3, 4), default=0,
+                    help="port for a second bubble, 0 for none (default)")
+    ap.add_argument("--player2",
+                    help="whose data shapes the second bubble (default: the other player measured)")
+    ap.add_argument("--react", type=int,
+                    help="your typical reaction in frames (default: measured by the Bubble Theory SLP Analyzer, or 20)")
+    ap.add_argument("--react-first", type=int,
+                    help="your quickest reactions in frames (default: measured by the Bubble Theory SLP Analyzer, or 15)")
+    ap.add_argument("--bubble", choices=("habits", "decide", "time"), default="habits",
+                    help="what sizes the bubble: your spacing habits, when you decide, or your reaction time")
     ap.add_argument("--ports", type=int, nargs="+", choices=(1, 2, 3, 4), default=[1, 2, 3, 4],
                     help="ports to draw, e.g. --ports 1 2 (default: all)")
     ap.add_argument("--disable", nargs="+", default=[], metavar="OPTION",

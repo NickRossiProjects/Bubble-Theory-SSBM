@@ -11,10 +11,12 @@ import signal
 import sys
 import time
 
+import melee
 import numpy as np
 import psutil
 
 import align
+import bubble
 import common
 import di
 import memory
@@ -176,6 +178,144 @@ def game_window_rect(pid):
     return max(found)[2] if found else None
 
 
+class Bubble:
+    """One player's bubble: the first is on --me, the second (if any) on --second."""
+
+    def __init__(self, args, second=False):
+        self.args, self.second = args, second
+        self.threats = {}                       # opponent -> reach within my two reaction times
+        self.kind = "time"                      # which bubble is shown: "habits" or "time"
+        self.load()
+        self.clear()
+
+    def wanted(self):
+        return self.args.player2 if self.second else self.args.player
+
+    def load(self):
+        """Read this player's habits and reaction times."""
+        self.player = self.wanted()             # "me" or a connect code
+        data = bubble.players().get(self.player, {})
+        self.habits, self.times = bubble.habits_in(data), bubble.reactions(data)
+        self.decisions = bubble.decisions_in(data)
+        self.said = None
+
+    def clear(self):
+        self.threats = {}
+        self.size, self.eased = None, None      # the bubble as drawn, and when it last moved
+        self.bubble = None                      # (inner outline, outer outline, state)
+        self.notes, self.said = [], None        # lines of text, and the last response shown
+        self.were = {}                          # port -> action last seen
+        self.radii = None                       # decision rings as drawn
+        self.track = collections.deque()        # (time, opponent, my place, theirs), to measure speed
+
+    def port(self):
+        """The port it sits on, or 0 for none."""
+        if self.second:
+            return 0 if self.args.second == self.args.me else self.args.second
+        return self.args.me
+
+    def spans(self):
+        """Frames to look ahead: (quickest, typical). The settings window changes the first player's."""
+        return self.times if self.second else (self.args.react_first, self.args.react)
+
+    def update(self, current):
+        """Move the bubble towards its newest shape and see where the opponent stands."""
+        now, a = time.monotonic(), self.args
+        passed = 1 / 60 if self.eased is None else now - self.eased
+        self.eased, self.bubble, self.notes = now, None, []
+        if self.wanted() != self.player:             # changed in the settings window
+            self.load()
+        me = current.get((self.port(), 0))
+        others = {k: p for k, p in current.items() if k[0] != self.port()}
+        habits, borrowed = bubble.habits_for(self.habits, me.character.value) if me else (None, None)
+        timing, lent = bubble.decisions_for(self.decisions, me.character.value) if me else (None, None)
+        self.kind = ("habits" if a.bubble == "habits" and habits else
+                     "decide" if a.bubble == "decide" and timing else "time")
+        if a.display == "heatmap" or me is None or not (others or habits and self.kind == "habits"):
+            self.size, self.said, self.were, self.radii = None, None, {}, None
+            self.track.clear()
+            return
+        port = bubble.nearest(me, others)
+        if self.kind == "habits":
+            self.follow_habits(habits, me, others, port, now)
+            if borrowed is not None:
+                self.notes.append(f"No habits saved for {me.character.name} yet: using "
+                                  f"{melee.Character(borrowed).name} habits")
+            return
+        if self.kind == "decide":
+            self.follow_decisions(timing, me, others[port], port, now, passed)
+            if lent is not None:
+                self.notes.append(f"No decision points saved for {me.character.name} yet: using "
+                                  f"{melee.Character(lent).name}")
+            return
+        if a.bubble == "decide":
+            self.notes = ["No decision points saved yet, run the latest Bubble Theory SLP Analyzer: showing reaction time"]
+        if a.bubble == "habits":
+            self.notes = ["No spacing habits saved yet, run the Bubble Theory SLP Analyzer: showing reaction time"]
+        others = {k: p for k, p in others.items() if k in self.threats}
+        if not others:
+            self.size = None
+            return
+        port = bubble.nearest(me, others)
+        self.size = bubble.blend(self.size, self.threats[port], passed)
+        quick, typical = (bubble.around_me(r, me) if r.max() > bubble.GONE else None
+                          for r in self.size)
+        spot = others[port].position.x, others[port].position.y + bubble.CHEST
+        inside = [shape is not None and bubble.contains(shape, spot) for shape in (quick, typical)]
+        self.bubble = quick, typical, inside.index(True) if any(inside) else 2
+
+    def follow_decisions(self, timing, me, them, port, now, passed):
+        """Rings at the distances where I usually pick something soon, in this situation."""
+        mine, theirs = (np.array((p.position.x, p.position.y)) for p in (me, them))
+        if self.track and self.track[-1][1] != port:
+            self.track.clear()
+        self.track.append((now, port, mine, theirs))
+        while len(self.track) > 2 and now - self.track[1][0] >= bubble.RECENT:
+            self.track.popleft()
+        then, _, mine0, theirs0 = self.track[0]
+        frames = max((now - then) * 60, 1)
+        away = float(np.hypot(*(theirs - mine)))
+        change = (away - float(np.hypot(*(theirs0 - mine0)))) / frames
+        toward = (theirs[0] - theirs0[0]) / frames * np.sign(mine[0] - theirs[0])
+        what = bubble.doing(them, toward)
+        gap = "closing" if change < -1 else "opening" if change >= 1 else "steady"
+        self.radii = bubble.blend(self.radii, bubble.decision_rings(timing, what, gap), passed)
+        rings = [bubble.ring(r, me) if r > bubble.GONE else None for r in self.radii]
+        if not me.on_ground or me.action.value not in bubble.FREE:
+            self.bubble = *rings, None                  # already doing something: nothing to decide
+            return
+        self.bubble = *rings, int(np.sum(away >= self.radii))
+        wait = bubble.typical_wait(timing, away, what, gap)
+        self.notes = [f"{away:.0f} units, {them.character.name} {what}: "
+                      + (f"usually picks within {wait:.0f} frames" if wait < 60 else "usually keeps moving")]
+        k = int(away // timing["step"])
+        if k < len(timing["bands"]) and timing["bands"][k]:
+            self.notes.append("Usual picks: " + ", ".join(f"{pick} {s:.0%}" for pick, s in timing["bands"][k]))
+
+    def follow_habits(self, habits, me, others, port, now):
+        """Rings at my own distances, with what I usually do and how I usually respond."""
+        lines = habits["commit"], habits.get("mixed")
+        rings = [line and bubble.ring(line, me) for line in lines]
+        if port is None:                             # nobody to measure to, e.g. between stocks
+            self.bubble, self.said, self.were = (*rings, None), None, {}
+            return
+        them = others[port]
+        away = float(np.hypot(them.position.x - me.position.x, them.position.y - me.position.y))
+        who = "you" if self.player == bubble.ME else "they"
+        state = next((i for i, line in enumerate(lines) if line and away < line), 2)
+        self.bubble = *rings, state
+        self.notes = [f"{away:.0f} units, usually: {bubble.usually(habits, away)}"]
+        for key, p in others.items():
+            if key == port and key in self.were:
+                kind = bubble.option(p, self.were[key], me)
+                if kind:
+                    self.said = now, (f"{p.character.name} {bubble.HAPPENS[kind]}: "
+                                      f"{bubble.response(habits, kind, away, who)}")
+            self.were[key] = p.action.value
+        if self.said and now - self.said[0] < bubble.NOTE:
+            self.notes.append(self.said[1])
+
+
 class Source:
     """Turns game memory into (camera, [(port, image, player)]), or None to draw nothing.
 
@@ -192,6 +332,7 @@ class Source:
         self.falling = {}                       # projectile -> (time, speed, gravity)
         self.lines = []                         # DI paths: [(kind, world points)]
         self.marks = []                         # (position, collision box) in hitstun
+        self.one, self.two = Bubble(args), Bubble(args, second=True)
 
     def close(self):
         if self.pool:
@@ -205,7 +346,9 @@ class Source:
         cam = g.camera()
         players, launches = [], []
         live = {}
-        for port in sorted(set(self.args.ports)):
+        # The bubble needs both players, so the port ticks only choose whose heatmap is drawn.
+        shown = set(self.args.ports)
+        for port in sorted(shown if self.args.display == "heatmap" else {1, 2, 3, 4}):
             p = g.player(port)
             if p and p.character in stats.CHARACTERS:
                 values = g.stats_at(g.fighter(port))
@@ -217,7 +360,7 @@ class Source:
                     values = g.stats_at(g.fighter(port, follower=True))
                     players.append(((port, 1), nana, values, (), self.edges(port, nana, True),
                                     g.shield_stun(port, True)))
-                launch = g.launch(port) if self.args.di_lines else None
+                launch = g.launch(port) if self.args.di_lines and port in shown else None
                 if launch:
                     launches.append(launch)
         self.falling = live
@@ -251,11 +394,14 @@ class Source:
         a = self.args
         return (a.window, common.enabled(a), common.cell(a), a.contrast, a.alpha, a.show,
                 common.line_width(a), a.grab_colour, a.attacks, common.moves_off(a),
-                common.detail(a))
+                common.detail(a), a.display, frozenset(a.ports),
+                tuple((b, b.port(), b.spans()) for b in (self.one, self.two)
+                      if b.port() and b.kind == "time"))
 
     def render(self, players, settings):
-        window, enabled, cell, contrast, alpha, show, width, purple, attacks, off, detail = settings
-        several = len({k[0] for k, *_ in players}) > 1
+        window, enabled, cell, contrast, alpha, show, width, purple, attacks, off, detail, *rest = settings
+        display, shown, timed = rest
+        several = len({k[0] for k, *_ in players if k[0] in shown}) > 1
 
         def one(player):
             port, p, values, shots, edges, stun = player
@@ -265,6 +411,15 @@ class Source:
                    edges and tuple(round(e, 1) for e in edges), settings)
             cached = self.cache.get(port)
             if not cached or cached[0] != key:
+                facing = [(b, spans) for b, at, spans in timed if at != port[0]]
+                if display != "heatmap" and facing:
+                    grid = reach.compute(p, max(s for _, spans in facing for s in spans), values, enabled, bubble.CELL, off=off,
+                                         projectiles=shots, edges=edges, stun=stun)
+                    for b, spans in facing:
+                        b.threats[port] = np.stack([bubble.radii(grid, span) for span in spans])
+                if display == "bubble" or port[0] not in shown:
+                    cached = self.cache[port] = (key, np.zeros((0, 0, 4), np.uint8), (0, 0, 0, 0))
+                    return port, cached[1], p, cached[2]
                 grid, grabs = reach.compute(p, window, values, enabled, cell, split_grabs=True,
                                             off=off, projectiles=shots, edges=edges, stun=stun)
                 grid, grabs = common.select(grid, grabs, attacks, purple)
@@ -290,6 +445,8 @@ class Source:
         if now is None:                      # never leave a heatmap up in a blocked mode
             self.history.clear()
             self.drawn, self.job, self.lines, self.marks = [], None, [], []
+            self.one.clear()
+            self.two.clear()
             return None
         cam, players, launches = self.delayed(now, time.monotonic())
         self.lines = [line for launch in launches for line in di.paths(launch)]
@@ -304,6 +461,8 @@ class Source:
                 self.job = self.pool.submit(self.render, players, self.settings())
         # The shape may be a few milliseconds old, but it is placed where the character is now.
         current = {port: p for port, p, *_ in players}
+        self.one.update(current)
+        self.two.update(current)
         shown = [(port, image, current[port], place)
                  for port, image, _, place in self.drawn if port in current]
         return (cam, shown) if shown else None
@@ -403,6 +562,31 @@ def make_widget(source, args, pid=None):
                     image.data, wide, high, 4 * wide, QtGui.QImage.Format_RGBA8888))
             painter.resetTransform()           # key: which ports are being drawn
             painter.setRenderHint(QtGui.QPainter.Antialiasing)
+            showing = [b for b in (source.one, source.two) if b.bubble]
+            for b in showing:
+                quick, typical, state = b.bubble
+                # Two bubbles are told apart by port colour, one keeps red and amber.
+                colours = (bubble.COLOURS if len(showing) == 1 else [common.PORT_COLOURS[b.port()]] * 2)
+                paths = []
+                for points in (quick, typical):
+                    path = QtGui.QPainterPath()
+                    if points is not None:
+                        world = [(px, py, 0) for px, py in points]
+                        flat = project(cam, world, camera_aspect) * (pw, ph) + (x, y)
+                        path.addPolygon(QtGui.QPolygonF([QtCore.QPointF(*c) for c in flat]))
+                        path.closeSubpath()
+                    paths.append(path)
+                # Amber is only the band between the two; the part the opponent is in is stronger.
+                for i, path in ((1, paths[1].subtracted(paths[0])), (0, paths[0])):
+                    strength = args.alpha * (7 if state == i else 3) // 10
+                    if len(showing) == 2:
+                        strength = args.alpha * (5 if state == i else 2 if i == 0 else 1) // 10
+                    painter.fillPath(path, QtGui.QColor(*colours[i], min(255, strength)))
+                for i in (1, 0):
+                    line = QtCore.Qt.DashLine if i == 1 and len(showing) == 2 else QtCore.Qt.SolidLine
+                    for tint, thick in (((0, 0, 0, 150), 5), (colours[i], 2 + 2 * (state == i))):
+                        painter.setPen(QtGui.QPen(QtGui.QColor(*tint), thick, line))
+                        painter.drawPath(paths[i])
             for kind, points in source.lines:
                 world = [(px, py, 0) for px, py in points]
                 flat = project(cam, world, camera_aspect) * (pw, ph) + (x, y)
@@ -436,12 +620,29 @@ def make_widget(source, args, pid=None):
                 painter.setBrush(QtGui.QColor(255, 255, 255))
                 painter.drawEllipse(dot, 4.5, 4.5)
                 painter.setBrush(QtCore.Qt.NoBrush)
-            for row, ((port, _), _, player, _) in enumerate(layers):
-                text = f"P{port} {player.character.name}  {args.window}f"
+            on = {b.port(): b for b in showing}
+            named = [l for l in layers if l[0][0] in args.ports or l[0][0] in on]
+            for row, ((port, _), _, player, _) in enumerate(named):
+                text, tint = f"P{port} {player.character.name}", common.PORT_COLOURS[port]
+                if args.display != "bubble" and port in args.ports:
+                    text += f"  {args.window}f"
+                if port in on and on[port].bubble[2] is not None:
+                    b, state = on[port], on[port].bubble[2]
+                    text += "" if b.player == bubble.ME else f" ({b.player})"
+                    text += f"  {bubble.label(b.kind, state, b.bubble[1] is not None)}"
+                    tint = tint if len(on) > 1 else bubble.COLOURS[state]
                 at = QtCore.QPointF(x + 10, y + 22 + 18 * row)
                 painter.setPen(QtGui.QColor(0, 0, 0))
                 painter.drawText(at + QtCore.QPointF(1, 1), text)
-                painter.setPen(QtGui.QColor(*common.PORT_COLOURS[port]))
+                painter.setPen(QtGui.QColor(*tint))
+                painter.drawText(at, text)
+            notes = [f"P{b.port()}: {note}" if len(showing) > 1 else note
+                     for b in (source.one, source.two) for note in b.notes]
+            for row, text in enumerate(notes, len(named)):
+                at = QtCore.QPointF(x + 10, y + 26 + 18 * row)
+                painter.setPen(QtGui.QColor(0, 0, 0))
+                painter.drawText(at + QtCore.QPointF(1, 1), text)
+                painter.setPen(QtGui.QColor(255, 255, 255))
                 painter.drawText(at, text)
 
     return Overlay()
@@ -450,6 +651,7 @@ def make_widget(source, args, pid=None):
 def parse(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--version", action="version", version=f"Bubble Theory v{common.VERSION}")
     ap.add_argument("--check", action="store_true", help="print readings instead of drawing")
     common.add_arguments(ap)
     ap.add_argument("--no-panel", action="store_true", help="do not show the settings window")
@@ -482,6 +684,22 @@ def parse(argv=None):
         ap.error("--outline-width must be 1-12, --scale and --stretch 0.3-3")
     if not all(25 <= v <= 300 for v in (args.window_width, args.window_height)):
         ap.error("--window-width and --window-height must be 25-300")
+    known = bubble.players()                   # measured by the Bubble Theory SLP Analyzer, if it has been run
+    args.player = next((k for k in known if k.upper() == args.player.upper()), None)
+    if args.player is None:
+        ap.error("--player must be one of: " + ", ".join(known)
+                 + ". Run the Bubble Theory SLP Analyzer with --code to add someone.")
+    if args.player2 is None:                   # whoever else has been measured, if anyone
+        args.player2 = next((k for k in known if k != args.player), args.player)
+    found = next((k for k in known if k.upper() == args.player2.upper()), None)
+    if found is None:
+        ap.error("--player2 must be one of: " + ", ".join(known))
+    args.player2 = found
+    first, typical = bubble.reactions(known[args.player])
+    args.react = typical if args.react is None else args.react
+    args.react_first = min(first, args.react) if args.react_first is None else args.react_first
+    if not (1 <= args.react_first <= 60 and 1 <= args.react <= 60):
+        ap.error("--react and --react-first must be 1-60")
     args.auto_shape = args.picture_aspect is None
     args.picture_aspect = args.picture_aspect or 73 / 60
     return args
@@ -525,6 +743,7 @@ def main():
         raise SystemExit("Outside Windows, pass --rect x,y,width,height")
     if sys.platform == "win32":
         use_real_pixels()
+    print(f"Bubble Theory v{common.VERSION}")
     pid, game = connect()
     try:
         if args.check:

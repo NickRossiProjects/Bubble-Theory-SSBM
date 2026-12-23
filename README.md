@@ -1,7 +1,9 @@
-# melee-reach
+# Bubble Theory
 
 Shows where characters could land a hitbox within the next N frames, drawn over the game.
 Characters: the whole playable cast.
+It can also draw a bubble around a player, sized by how they actually play. That data comes from your
+own replays, read by the [Bubble Theory SLP Analyzer](slp-analyzer/README.md) in this repository.
 
 Offline only: draws in versus, training, event and replay modes; blank otherwise, including Slippi online.
 Also accepts Training Mode and Training Mode Community Edition, whose events count as event mode.
@@ -13,20 +15,20 @@ Run Slippi Dolphin windowed or borderless, start a game, then in this folder:
     .\run.bat --check      # readings should follow the characters
     .\run.bat              # overlay (Ctrl+C here to quit)
 
-The first run installs the dependencies into `%USERPROFILE%\.melee-reach`. Later runs, including
+The first run installs the dependencies into `%USERPROFILE%\.bubble-theory`. Later runs, including
 from a newer copy of this folder, reuse them. If Windows then asks "Terminate batch job?",
 the overlay has already closed, so either answer is fine.
 
 ## Options
 
 A settings window opens with the overlay, where you can change these while it runs (not `--rect` or
-`--camera-aspect`). The options below set the starting values. `--no-panel` hides the window, and
+`--camera-aspect`). It shows only the groups that matter for the chosen **Display**. The options below set the starting values. `--no-panel` hides the window, and
 closing it quits the overlay.
 
 | Option | Meaning | Default |
 |---|---|---|
 | `--window 30` | frames to look ahead, 1-60 | 7 |
-| `--ports 1 2` | which ports to draw | all |
+| `--ports 1 2` | whose heatmap to draw (the bubble has its own port setting) | all |
 | `--contrast normal\|high\|bands` | how strongly early and late frames differ | normal |
 | `--disable dash shield` | turn options off (list below), or `all` | all on |
 | `--cell 0.2` | heatmap pixel size, down to 0.15 (coarsened above 8 frames ahead to keep up) | 0.15 |
@@ -64,6 +66,65 @@ Purple marks where a grab can reach (including Falcon Dive); it is drawn over st
 With one character, early frames are red. With several, each takes its port colour.
 
 `live.py` draws the same thing in its own window, e.g. `python live.py --replay game.slp --contrast bands`.
+
+## Player bubble
+
+A bubble around **you**, sized by how you actually play. Double-click `bubble.bat`, run
+`.\run.bat --display bubble`, or pick **Display > Player bubble** in the settings.
+
+**Spacing habits** (default). The rings sit where your own decisions change. Look at which ring the
+opponent's chest is in:
+
+- **Red:** inside your commit line. More than half of what you start in neutral is an attack,
+  aerial or grab.
+- **Amber:** mixed, between a half and a third.
+- **Outside:** you mostly move.
+
+The top left corner adds, live:
+
+- what you usually start at the current distance, e.g. `31 units, usually: dash in 27%, attack 18%`
+- how you usually respond when the opponent starts something, for 1.5 seconds, e.g.
+  `FALCO shields: you usually attack more`. "No clear response" means your play did not measurably
+  change after that option; "too few examples" means there were under 60 to go on.
+
+**When I decide** (`--bubble decide`). When you usually stop moving around and pick something: attack,
+jump, grab, shield or dodge. Red: you usually pick within 8 frames. Amber: within 15. Outside: you
+usually keep moving longer. The rings follow the moment: they grow and shrink with what the opponent is
+doing and whether the gap is closing, by amounts measured from your games. The text gives the typical
+wait and what you usually pick here. While you are already attacking, airborne or shielding there is
+nothing to decide, so the rings stay but nothing lights up. A patient player may have no red ring.
+
+**Reaction time** (`--bubble time`). How close the opponent can be before you cannot react, from
+your reaction times and what they can do from their current state. Red: they can land something
+before even your quickest reactions. Amber: only your quickest would be in time.
+
+Both read `ranges.json`, which the Bubble Theory SLP Analyzer writes to `%USERPROFILE%\.bubble-theory` each time it runs
+without `--vs`; a copy in this folder is the fallback. The habits bubble
+keeps the same size whatever the opponent does; the reaction time one changes with them. A character
+without enough games borrows the habits of the one you have most data for, and says so.
+
+| Option | Meaning | Default |
+|---|---|---|
+| `--display bubble` | `heatmap`, `bubble` or `both` | heatmap |
+| `--bubble decide` | `habits`, `decide` or `time` | habits |
+| `--me 2` | the port the bubble goes on | 1 |
+| `--player ABCD#123` | whose data shapes it: `me` or a connect code | me |
+| `--second 2` | port for a second bubble, 0 for none | 0 |
+| `--player2 ABCD#123` | whose data shapes the second bubble | the other measured player |
+| `--react 20` `--react-first 15` | your typical and quickest reaction, for `time` | measured |
+
+**Two at once.** Set **Port** and **Player** under **Second player**. Each bubble then takes its
+port's colour: a solid ring for the inner range, a dashed one for the outer. The part the other player
+is standing in is brighter, and the text lines start with the port. The two reaction frame settings
+apply to the first bubble; the second uses its player's measured times.
+
+**Other players.** Run the Bubble Theory SLP Analyzer with their connect code (`.\run.bat --code ABCD#123`) and restart the
+overlay. Then set **Port** and **Player** under **First player** to put the bubble on them. Their data comes only from
+games in your replay folder. If only their typical reaction could be measured, the quickest is taken
+as 5 frames less.
+
+Habits describe neutral, on the ground, averaged over every opponent. They say what you tend to do,
+not what is right. In doubles the bubble follows whoever is closest, teammates included.
 
 ## How to read it
 
