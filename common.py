@@ -5,7 +5,7 @@ import numpy as np
 import moves
 import reach
 
-VERSION = "33.11"                     # see CHANGELOG.md
+VERSION = "33.12"                     # see CHANGELOG.md
 
 # The earliest frames in --contrast high when several characters are on screen.
 EARLY_COLOURS = {1: (255, 70, 200), 2: (40, 225, 240), 3: (255, 125, 20), 4: (190, 245, 50)}
@@ -25,15 +25,15 @@ def add_arguments(ap):
                     help="the reach heatmap, your own bubble, or both")
     ap.add_argument("--me", type=int, choices=(1, 2, 3, 4), default=1, help="port the bubble goes on (default 1)")
     ap.add_argument("--player", default="me",
-                    help="whose data shapes the bubble: me, or a connect code the SLP Analyzer was run for")
+                    help="whose data shapes the bubble: me, or a connect code the Bubble Theory SLP Analyzer was run for")
     ap.add_argument("--second", type=int, choices=(0, 1, 2, 3, 4), default=0,
                     help="port for a second bubble, 0 for none (default)")
     ap.add_argument("--player2",
                     help="whose data shapes the second bubble (default: the other player measured)")
     ap.add_argument("--react", type=int,
-                    help="your typical reaction in frames (default: measured by the SLP Analyzer, or 20)")
+                    help="your typical reaction in frames (default: measured by the Bubble Theory SLP Analyzer, or 20)")
     ap.add_argument("--react-first", type=int,
-                    help="your quickest reactions in frames (default: measured by the SLP Analyzer, or 15)")
+                    help="your quickest reactions in frames (default: measured by the Bubble Theory SLP Analyzer, or 15)")
     ap.add_argument("--bubble", choices=("habits", "decide", "time"), default="habits",
                     help="what sizes the bubble: your spacing habits, when you decide, or your reaction time")
     ap.add_argument("--ports", type=int, nargs="+", choices=(1, 2, 3, 4), default=[1, 2, 3, 4],

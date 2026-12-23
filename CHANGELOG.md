@@ -2,6 +2,7 @@
 
 Versions are v33 (the MeleeHeatMap branch this is based on) followed by the revision number.
 
+- **v33.12** Settings and profiles now live in `.bubble-theory`. Profiles saved under the old name are still found.
 - **v33.11** Renamed to Bubble Theory (was melee-reach). Saved data stays where it was.
 - **v33.10** Version numbers: `--version`, the settings window title and the start-up line.
 - **v33.9** "When I decide" bubble. Box shape removed. Needs SLP Analyzer 1.5 or later.

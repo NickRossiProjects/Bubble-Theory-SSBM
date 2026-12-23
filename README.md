@@ -3,7 +3,7 @@
 Shows where characters could land a hitbox within the next N frames, drawn over the game.
 Characters: the whole playable cast.
 It can also draw a bubble around a player, sized by how they actually play. That data comes from your
-own replays, read by the [SLP Analyzer](slp-analyzer/README.md) in this repository.
+own replays, read by the [Bubble Theory SLP Analyzer](slp-analyzer/README.md) in this repository.
 
 Offline only: draws in versus, training, event and replay modes; blank otherwise, including Slippi online.
 Also accepts Training Mode and Training Mode Community Edition, whose events count as event mode.
@@ -15,7 +15,7 @@ Run Slippi Dolphin windowed or borderless, start a game, then in this folder:
     .\run.bat --check      # readings should follow the characters
     .\run.bat              # overlay (Ctrl+C here to quit)
 
-The first run installs the dependencies into `%USERPROFILE%\.melee-reach`. Later runs, including
+The first run installs the dependencies into `%USERPROFILE%\.bubble-theory`. Later runs, including
 from a newer copy of this folder, reuse them. If Windows then asks "Terminate batch job?",
 the overlay has already closed, so either answer is fine.
 
@@ -98,7 +98,7 @@ nothing to decide, so the rings stay but nothing lights up. A patient player may
 your reaction times and what they can do from their current state. Red: they can land something
 before even your quickest reactions. Amber: only your quickest would be in time.
 
-Both read `ranges.json`, which the SLP Analyzer writes to `%USERPROFILE%\.melee-lab` each time it runs
+Both read `ranges.json`, which the Bubble Theory SLP Analyzer writes to `%USERPROFILE%\.bubble-theory` each time it runs
 without `--vs`; a copy in this folder is the fallback. The habits bubble
 keeps the same size whatever the opponent does; the reaction time one changes with them. A character
 without enough games borrows the habits of the one you have most data for, and says so.
@@ -118,7 +118,7 @@ port's colour: a solid ring for the inner range, a dashed one for the outer. The
 is standing in is brighter, and the text lines start with the port. The two reaction frame settings
 apply to the first bubble; the second uses its player's measured times.
 
-**Other players.** Run the SLP Analyzer with their connect code (`.\run.bat --code ABCD#123`) and restart the
+**Other players.** Run the Bubble Theory SLP Analyzer with their connect code (`.\run.bat --code ABCD#123`) and restart the
 overlay. Then set **Port** and **Player** under **First player** to put the bubble on them. Their data comes only from
 games in your replay folder. If only their typical reaction could be measured, the quickest is taken
 as 5 frames less.

@@ -9,7 +9,7 @@ from habits import for_overlay
 from reaction import estimate
 
 
-VERSION = "1.7"                # of the SLP Analyzer; see CHANGELOG.md
+VERSION = "1.8"                # of the SLP Analyzer; see CHANGELOG.md
 LOOSEST = 10                   # a reaction time is saved only if its range is this narrow, in frames
 
 
@@ -28,6 +28,6 @@ def save(games, path, code):
         if found:
             decisions[char] = found
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"lab": VERSION, "code": code, "games": len(games), "react_first": first,
+    path.write_text(json.dumps({"analyzer": VERSION, "code": code, "games": len(games), "react_first": first,
                                 "react": typical, "habits": habits, "decisions": decisions}), encoding="utf-8")
     return (first, typical), list(habits), list(decisions)

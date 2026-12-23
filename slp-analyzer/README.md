@@ -41,7 +41,7 @@ Doubles, CPU games, offline games without a connect code, games under 20 seconds
 before Slippi 3.8 are left out.
 
 Each run without `--vs` also saves your reaction times and spacing habits to
-`%USERPROFILE%\.melee-lab\ranges.json`, which the Bubble Theory overlay reads when it starts.
+`%USERPROFILE%\.bubble-theory\ranges.json`, which the Bubble Theory overlay reads when it starts.
 
 ## How the reaction estimate works
 
@@ -50,7 +50,7 @@ when opponents tech or roll left rather than right, your stick should differ too
 you have seen it. The tool measures, frame by frame, how strongly your stick follows their
 direction, allowing for both positions and how you were already moving. "Typical" is where that
 reaches half its height, "quickest" is where the climb begins. Ranges come from resampling whole
-games 400 times. `test_lab.py` checks this on simulated players with known reaction times.
+games 400 times. `test_analyzer.py` checks this on simulated players with known reaction times.
 
 ## How the spacing habits work
 
@@ -78,4 +78,5 @@ other two gave a small but consistent improvement.
 
 Hitboxes and move names come from [MeleeHeatMap](https://github.com/NickRossiProjects/MeleeHeatMap)
 (branch v33) and libmelee; `build_data.py` rebuilds `data.json` from them.
-Results are cached in `%USERPROFILE%\.melee-lab\cache`, which is safe to delete. The files next to it are your saved profiles.
+Results are cached in `%USERPROFILE%\.bubble-theory\analyzer\cache`, which is safe to delete. Your saved
+profiles are `ranges.json` and the `players` folder in `.bubble-theory`.

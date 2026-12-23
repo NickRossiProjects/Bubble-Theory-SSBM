@@ -1,7 +1,7 @@
 @echo off
 rem Sets up once, then builds the report. Options are passed through: run.bat --since 2026-10-01
 setlocal
-set "VENV=%USERPROFILE%\.melee-lab\venv"
+set "VENV=%USERPROFILE%\.bubble-theory\analyzer\venv"
 if not exist "%VENV%\Scripts\python.exe" py -3.12 -m venv "%VENV%" || goto fail
 rem Install only when requirements.txt differs from what was last installed.
 fc /b "%~dp0requirements.txt" "%VENV%\installed.txt" >nul 2>&1

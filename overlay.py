@@ -249,9 +249,9 @@ class Bubble:
                                   f"{melee.Character(lent).name}")
             return
         if a.bubble == "decide":
-            self.notes = ["No decision points saved yet, run the latest SLP Analyzer: showing reaction time"]
+            self.notes = ["No decision points saved yet, run the latest Bubble Theory SLP Analyzer: showing reaction time"]
         if a.bubble == "habits":
-            self.notes = ["No spacing habits saved yet, run the SLP Analyzer: showing reaction time"]
+            self.notes = ["No spacing habits saved yet, run the Bubble Theory SLP Analyzer: showing reaction time"]
         others = {k: p for k, p in others.items() if k in self.threats}
         if not others:
             self.size = None
@@ -684,11 +684,11 @@ def parse(argv=None):
         ap.error("--outline-width must be 1-12, --scale and --stretch 0.3-3")
     if not all(25 <= v <= 300 for v in (args.window_width, args.window_height)):
         ap.error("--window-width and --window-height must be 25-300")
-    known = bubble.players()                   # measured by the SLP Analyzer, if it has been run
+    known = bubble.players()                   # measured by the Bubble Theory SLP Analyzer, if it has been run
     args.player = next((k for k in known if k.upper() == args.player.upper()), None)
     if args.player is None:
         ap.error("--player must be one of: " + ", ".join(known)
-                 + ". Run the SLP Analyzer with --code to add someone.")
+                 + ". Run the Bubble Theory SLP Analyzer with --code to add someone.")
     if args.player2 is None:                   # whoever else has been measured, if anyone
         args.player2 = next((k for k in known if k != args.player), args.player)
     found = next((k for k in known if k.upper() == args.player2.upper()), None)

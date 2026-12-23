@@ -1,4 +1,4 @@
-"""pytest test_lab.py: checks on made-up players whose reaction time is known."""
+"""pytest test_analyzer.py: checks on made-up players whose reaction time is known."""
 import numpy as np
 
 import events
@@ -168,3 +168,23 @@ def test_version_is_in_the_changelog():
     import ranges
     text = pathlib.Path(ranges.__file__).with_name("CHANGELOG.md").read_text(encoding="utf-8")
     assert text.split("**")[1] == ranges.VERSION
+
+
+def test_old_folder_is_carried_over(tmp_path, monkeypatch):
+    import analyze
+    old, new = tmp_path / "old", tmp_path / "new"
+    (old / "players").mkdir(parents=True)
+    (old / "cache" / "x").mkdir(parents=True)
+    (old / "ranges.json").write_text("mine")
+    (old / "players" / "ABCD-123.json").write_text("old")
+    (old / "cache" / "x" / "a.gz").write_text("read")
+    (new / "players").mkdir(parents=True)
+    (new / "players" / "ABCD-123.json").write_text("newer")
+    monkeypatch.setattr(analyze, "OLD_DIR", old)
+    monkeypatch.setattr(analyze, "DATA_DIR", new)
+    monkeypatch.setattr(analyze, "CACHE", new / "analyzer" / "cache")
+    analyze.carry_over()
+    analyze.carry_over()                                         # harmless a second time
+    assert (new / "ranges.json").read_text() == "mine" and (old / "ranges.json").exists()
+    assert (new / "players" / "ABCD-123.json").read_text() == "newer"
+    assert (new / "analyzer" / "cache" / "x" / "a.gz").read_text() == "read"

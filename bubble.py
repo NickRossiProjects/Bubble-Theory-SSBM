@@ -49,7 +49,9 @@ NOTE = 1.5                      # seconds a response stays on screen
 HAPPENS = {"attack": "attacks", "grab": "grabs", "dash in": "dashes in", "dash away": "dashes away",
            "jump": "jumps", "shield": "shields", "dodge": "rolls or dodges", "projectile": "shoots"}
 COLOURS = ((255, 60, 60), (255, 190, 40), (110, 220, 130))
-FILES = (Path(os.path.expanduser("~")) / ".melee-lab" / "ranges.json",
+HOME = Path(os.path.expanduser("~"))
+FILES = (HOME / ".bubble-theory" / "ranges.json",
+         HOME / ".melee-lab" / "ranges.json",           # where versions before 33.12 looked
          Path(__file__).resolve().parent / "ranges.json")
 
 

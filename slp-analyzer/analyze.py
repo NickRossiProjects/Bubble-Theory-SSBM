@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sys
 import time
 import webbrowser
@@ -20,7 +21,25 @@ from ranges import VERSION, save
 from replay import DATA, LOOK, char_name, clean_code
 
 HERE = Path(__file__).resolve().parent
-CACHE = Path.home() / ".melee-lab" / "cache"
+DATA_DIR = Path.home() / ".bubble-theory"          # profiles, shared with the overlay
+CACHE = DATA_DIR / "analyzer" / "cache"
+OLD_DIR = Path.home() / ".melee-lab"               # the name before 1.8
+
+
+def carry_over():
+    """Bring profiles and already read replays over from the old folder, without replacing newer ones."""
+    old = [OLD_DIR / "ranges.json", *sorted((OLD_DIR / "players").glob("*.json"))]
+    for f in old:
+        new = DATA_DIR / f.relative_to(OLD_DIR)
+        if f.is_file() and not new.exists():
+            new.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(f, new)
+    if (OLD_DIR / "cache").is_dir() and not CACHE.exists():
+        CACHE.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            (OLD_DIR / "cache").rename(CACHE)
+        except OSError:
+            pass                                       # then the replays are simply read again
 
 
 def default_folder():
@@ -102,6 +121,7 @@ def main():
     # A change to the reading code makes the saved results out of date.
     version = hashlib.sha1(b"".join((HERE / f).read_bytes() for f in ("events.py", "replay.py", "data.json")))
     store = CACHE / f"{re.sub(r'[^A-Z0-9]', '-', code)}-{version.hexdigest()[:10]}"
+    carry_over()
     store.mkdir(parents=True, exist_ok=True)
     print(f"Bubble Theory SLP Analyzer {VERSION}")
     print(f"Reading {len(files):,} replays for {name}")
@@ -145,7 +165,7 @@ def main():
                    encoding="utf-8")
     print(f"Report: {out}")
     if not args.vs:
-        kept = CACHE.parent / ("ranges.json" if mine_too else f"players/{safe}.json")
+        kept = DATA_DIR / ("ranges.json" if mine_too else f"players/{safe}.json")
         (first, typical), chars, timed = save(games, kept, name)
         times = [f"typical reaction {typical:.0f} frames"] if typical else []
         times += [f"quickest {first:.0f}"] if first else []
