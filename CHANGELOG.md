@@ -1,0 +1,15 @@
+# Changelog
+
+Versions are v33 (the MeleeHeatMap branch this is based on) followed by the revision number.
+
+- **v33.11** Renamed to Bubble Theory (was melee-reach). Saved data stays where it was.
+- **v33.10** Version numbers: `--version`, the settings window title and the start-up line.
+- **v33.9** "When I decide" bubble. Box shape removed. Needs SLP Analyzer 1.5 or later.
+- **v33.8** Settings grouped, and hidden when they do nothing. "Outside commit range" shown when the mixed range is unknown.
+- **v33.7** Another player profile included in the download.
+- **v33.6** A second bubble, for both players at once.
+- **v33.5** Port ticks only affect the heatmap. Habit rings stay without an opponent.
+- **v33.4** Profiles for other players, by connect code.
+- **v33.3** Characters without saved habits borrow the most-played character's.
+- **v33.2** Spacing habits and reaction time bubbles around the player, replacing the reach bubbles.
+- **v33.1** First bubble mode: reach bubbles and hit zone.
