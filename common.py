@@ -1,0 +1,205 @@
+"""Command line options and colouring shared by the overlay and the replay viewer."""
+import cv2
+import numpy as np
+
+import moves
+import reach
+
+# The earliest frames in --contrast high when several characters are on screen.
+EARLY_COLOURS = {1: (255, 70, 200), 2: (40, 225, 240), 3: (255, 125, 20), 4: (190, 245, 50)}
+# No DI, the two strongest DI choices, the stick as held now, and the path once DI is done.
+DI_COLOURS = {"none": (255, 255, 255), "max": (0, 230, 255), "stick": (255, 240, 0),
+              "path": (255, 90, 200),                  # pink
+              "ko": (255, 30, 30)}                     # red: ends past a blast zone
+ECB_COLOUR = (60, 255, 120)
+GRAB_COLOUR = (160, 40, 255)          # purple
+FINE_WINDOW = 8                       # longest look-ahead with the finest pixels and smoothing
+PORT_COLOURS = {1: (235, 55, 55), 2: (60, 125, 255), 3: (245, 195, 30), 4: (45, 200, 90)}
+
+
+def add_arguments(ap):
+    ap.add_argument("--window", type=int, default=7, help="frames to look ahead (default 7)")
+    ap.add_argument("--ports", type=int, nargs="+", choices=(1, 2, 3, 4), default=[1, 2, 3, 4],
+                    help="ports to draw, e.g. --ports 1 2 (default: all)")
+    ap.add_argument("--disable", nargs="+", default=[], metavar="OPTION",
+                    choices=reach.OPTIONS + ("all",),
+                    help="turn off: " + " ".join(reach.OPTIONS) + " all")
+    ap.add_argument("--contrast", choices=("normal", "high", "bands"), default="normal",
+                    help="how strongly early and late frames differ")
+    ap.add_argument("--show", choices=("fill", "outline", "both"), default="both",
+                    help="the heatmap, only the edge of the threat range, or both")
+    ap.add_argument("--outline-width", type=int, default=1, help="edge thickness, 1-12")
+    ap.add_argument("--di-lines", action="store_true",
+                    help="draw the predicted path of characters in hitstun (also while paused)")
+    ap.add_argument("--di-step", type=int, default=5,
+                    help="mark and number DI lines every this many frames of flight, 0 for none")
+    ap.add_argument("--disable-moves", nargs="+", default=[], metavar="MOVE",
+                    choices=moves.CATEGORY_KEYS + moves.MOVE_KEYS,
+                    help="leave out moves or whole categories: "
+                         + " ".join(moves.CATEGORY_KEYS + moves.MOVE_KEYS))
+    ap.add_argument("--attacks", choices=("both", "hitboxes", "grabs"), default="both",
+                    help="which ranges to draw: strikes, grabs, or both (default)")
+    ap.add_argument("--no-grab-colour", dest="grab_colour", action="store_false",
+                    help="colour grabs like other attacks instead of purple")
+    ap.add_argument("--cell", type=float, default=reach.CELL,
+                    help="heatmap pixel size in game units; smaller is sharper and slower")
+    ap.add_argument("--outline-cell", type=float, default=0.1,
+                    help="edge pixel size, 0.1-3; finer than --cell smooths the edges")
+
+
+def moves_off(args):
+    return moves.expand(args.disable_moves)
+
+
+def cell(args):
+    """Pixel size to compute with: longer windows are coarsened to stay within a game frame."""
+    floor = 0.15 if args.window <= FINE_WINDOW else 0.2 if args.window <= reach.ROUND_WINDOW else 0.3
+    return max(args.cell, floor)
+
+
+def detail(args):
+    """How many outline pixels fit across one heatmap pixel."""
+    if args.window > FINE_WINDOW:                # no time to spare for smoothing
+        return 1
+    return max(1, min(4, int(np.ceil(2 * cell(args) / args.outline_cell - 0.02)) / 2))
+
+
+def line_width(args):
+    """Outline width in heatmap pixels, so a width of 1 stays 0.3 game units thick."""
+    return max(1, min(12, args.outline_width)) * max(1, round(0.3 / cell(args)))
+
+
+def enabled(args):
+    return frozenset() if "all" in args.disable else reach.ALL - set(args.disable)
+
+
+def select(strikes, grabs, attacks, purple):
+    """The (grid, grabs) pair that heat_rgba should draw for these settings."""
+    if attacks == "hitboxes":
+        return strikes, None
+    if attacks == "grabs":
+        strikes = np.full_like(strikes, reach.NEVER)
+    if not purple:
+        return np.minimum(strikes, grabs), None
+    return strikes, grabs
+
+
+def _ramp(t, stops):
+    pos = np.linspace(0, 1, len(stops))
+    return np.stack([np.interp(t, pos, [s[i] for s in stops]) for i in range(len(stops[0]))], 1)
+
+
+def colour_table(window, style, port=None, alpha=110):
+    """RGBA for each frame 1..window. port=None means only one character is on screen."""
+    t = np.linspace(0, 1, window)
+    if style == "bands":
+        t = np.minimum((t * 4).astype(int), 3) / 3
+    a = float(alpha)
+    if port is None:
+        if style == "normal":
+            stops = [(255, 30, 30, a), (255, 230, 30, a)]
+        else:          # hot and solid early, cool and faint late
+            stops = [(255, 0, 0, a * 1.5), (255, 140, 0, a * 1.25),
+                     (255, 245, 60, a), (40, 110, 255, a * .7)]
+    else:
+        base = np.array(PORT_COLOURS[port], float)
+        light, dark = base + (255 - base) * .6, base * .45
+        if style == "normal":
+            stops = [(*base, a * 1.2), (*light, a * .8)]
+        else:
+            stops = [(*EARLY_COLOURS[port], a * 1.5), (*base, a * 1.35), (*base, a * .8),
+                     (*dark, a * .5)]
+    lut = np.zeros((window + 2, 4), np.uint8)          # ends stay transparent
+    lut[1:window + 1] = np.clip(_ramp(t, stops), 0, 255).astype(np.uint8)
+    return lut
+
+
+def heat_rgba(grid, window, style, port=None, alpha=110, show="fill", width=3, grabs=None,
+              detail=1, crop_only=False):
+    """Grid (row 0 = bottom) to an RGBA image (row 0 = top).
+
+    With `grabs` given, `grid` holds strikes only and the grab range is drawn in purple on top.
+    With `detail` above 1 the image is that many times finer than the grid, and the outlines are
+    smoothed and drawn at the finer size.
+    With `crop_only`, returns (image, x, y, width, height): just the used part, where it goes and
+    the size of the whole picture, which is much quicker at fine sizes.
+    """
+    reachable = grid if grabs is None else np.minimum(grid, grabs)
+    k = detail
+    full_h, full_w = round(grid.shape[0] * k), round(grid.shape[1] * k)
+    hit = reachable <= window
+    rows, cols = np.flatnonzero(hit.any(axis=1)), np.flatnonzero(hit.any(axis=0))
+    if not rows.size:
+        if crop_only:
+            return np.zeros((0, 0, 4), np.uint8), 0, 0, full_w, full_h
+        return np.zeros((full_h, full_w, 4), np.uint8)
+    top, left = max(rows[0] - 2, 0) // 2 * 2, max(cols[0] - 2, 0) // 2 * 2    # even: k may be 1.5
+    crop = (slice(top, rows[-1] + 3), slice(left, cols[-1] + 3))
+    grid, reachable = grid[crop], reachable[crop]                # ignore the empty world
+    grabs = None if grabs is None else grabs[crop]
+
+    # One 32-bit number per pixel is several times quicker to fill than four bytes.
+    img = np.zeros(grid.shape, np.uint32)
+    if show != "outline":
+        table = np.ascontiguousarray(colour_table(window, style, port, alpha)).view(np.uint32).ravel()
+        img = table.take(cv2.min(grid, window + 1))
+        if style == "bands":                               # dark line between bands
+            band = np.where(grid <= window, (np.maximum(grid, 1) - 1) * 4 // window, 4)
+            edge = np.zeros(band.shape, bool)
+            edge[1:] |= band[1:] != band[:-1]
+            edge[:, 1:] |= band[:, 1:] != band[:, :-1]
+            np.putmask(img, edge & (grid <= window), _packed((20, 20, 20), min(255, alpha * 2)))
+        if grabs is not None:
+            held = grabs <= window
+            fade = 1.6 - 0.6 * (grabs[held] - 1.0) / max(window - 1, 1)     # early = stronger
+            rgba = np.empty((len(fade), 4), np.uint8)
+            rgba[:, :3] = GRAB_COLOUR
+            rgba[:, 3] = np.clip(alpha * fade, 0, 255).astype(np.uint8)
+            img[held] = rgba.view(np.uint32).ravel()
+    if k > 1:
+        size = (round(img.shape[1] * k), round(img.shape[0] * k))
+        img = cv2.resize(_bytes(img), size, interpolation=cv2.INTER_NEAREST)
+        img = img.view(np.uint32).reshape(size[1], size[0])
+        smooth = _finer(reachable <= window, k)
+        img *= smooth                                     # trim the stair steps off the fill
+    if show != "fill":
+        colour = (255, 60, 40) if port is None else PORT_COLOURS[port]
+        width = round(width * k)                          # width counts grid pixels
+        _draw_edge(img, smooth if k > 1 else reachable <= window, colour, alpha, width)
+        if grabs is not None:
+            _draw_edge(img, _finer(grabs <= window, k), GRAB_COLOUR, alpha, width)
+    y, x = round(top * k), round(left * k)
+    img = _bytes(img[:full_h - y, :full_w - x])
+    if crop_only:                       # row 0 goes to the top, so y counts down from there
+        return (cv2.flip(img, 0), x, full_h - y - img.shape[0], full_w, full_h)
+    out = np.zeros((full_h, full_w, 4), np.uint8)
+    out[y:y + img.shape[0], x:x + img.shape[1]] = img
+    return np.ascontiguousarray(out[::-1])
+
+
+def _bytes(img):
+    """The packed picture as height x width x RGBA."""
+    img = np.ascontiguousarray(img)
+    return img.view(np.uint8).reshape(img.shape + (4,))
+
+
+def _packed(colour, alpha):
+    return np.array([(*colour, alpha)], np.uint8).view(np.uint32)[0, 0]
+
+
+def _finer(mask, k):
+    """The mask at k times the resolution, with the stair steps smoothed off."""
+    if k == 1:
+        return mask
+    big = cv2.resize(mask.astype(np.uint8) * 255,
+                     (round(mask.shape[1] * k), round(mask.shape[0] * k)),
+                     interpolation=cv2.INTER_LINEAR)
+    blur = 2 * int(k) + 1
+    return cv2.GaussianBlur(big, (blur, blur), 0) >= 128
+
+
+def _draw_edge(img, hit, colour, alpha, width):
+    """A band just inside the border of an area."""
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * width + 1, 2 * width + 1))
+    inner = cv2.erode(hit.astype(np.uint8), kernel, borderType=cv2.BORDER_CONSTANT, borderValue=0)
+    np.putmask(img, hit & (inner == 0), _packed(colour, min(255, alpha * 2)))

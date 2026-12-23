@@ -1,0 +1,8 @@
+melee==0.49.0
+numpy
+opencv-python-headless
+pygame
+PySide6
+psutil
+dolphin-memory-engine==1.3.1
+pillow

@@ -1,0 +1,796 @@
+"""Tests with fake game memory. They cannot show that the addresses are right in a real game."""
+import os
+import struct
+
+import melee
+import numpy as np
+import pytest
+
+import common
+import di
+import memory
+import moves
+import overlay
+import panel
+import lasers
+import reach
+import stats
+
+
+def fake(mode=0x02, fighters=((1, melee.Character.FOX, 10.0),), action=14):
+    ram = bytearray(0x1800000)
+
+    def put(a, fmt, *v):
+        struct.pack_into(">" + fmt, ram, a - 0x80000000, *v)
+
+    put(memory.SCENE, "B", mode)
+    put(memory.CAMERA, "I", 0x80700000)
+    put(memory.CAMERA + 0x14, "3f", 0, 10, 0)
+    put(memory.CAMERA + 0x2C, "3f", 0, 10, 200)
+    put(memory.CAMERA + 0x44, "f", 30)
+    for port, char, x in fighters:
+        gobj, fp = 0x80500000 + port * 0x100, 0x80600000 + port * 0x4000
+        put(memory.SLOTS + memory.SLOT_SIZE * (port - 1) + 0xB0, "I", gobj)
+        put(gobj + 0x2C, "I", fp)
+        put(fp, "I", gobj)
+        put(fp + 4, "I", char.value)
+        put(fp + 0x10, "I", action)
+        put(fp + 0x2C, "f", 1.0)
+        put(fp + 0xB0, "2f", x, 0.0)
+        put(fp + 0x2340, "f", 82.0)     # leftover value that must be ignored when not damaged
+        s = stats.FALLBACK[char]
+        for name, offset in memory.ATTRIBUTES.items():
+            value = getattr(s, name)
+            put(fp + offset, "I" if name == "max_jumps" else "f", value)
+    return memory.Melee(lambda a, n: bytes(ram[a - 0x80000000:a - 0x80000000 + n]))
+
+
+def player(char, action=14, ground=True, x=0.0, y=0.0, **kw):
+    values = dict(character=char, action=melee.Action(action), action_frame=1,
+                  position=melee.gamestate.Position(x, y), on_ground=ground,
+                  jumps_left=1, facing=True)
+    values.update(kw)
+    return melee.PlayerState(**values)
+
+
+def area(p, window=25, **kw):
+    return int((reach.compute(p, window, **kw) <= window).sum())
+
+
+def test_reads_fighter_and_stats():
+    game = fake()
+    p = game.player(1)
+    assert (p.character, p.position.x, p.facing, p.on_ground) == (melee.Character.FOX, 10, True, True)
+    assert p.hitstun_frames_left == 0 and p.jumps_left == 2
+    s = game.stats_at(game.fighter(1))
+    assert s.squat == 3 and s.full_vy == pytest.approx(3.68)
+    assert game.player(2) is None
+
+
+@pytest.mark.parametrize("char", stats.CHARACTERS)
+def test_every_character(char):
+    assert area(player(char)) > area(player(char), enabled=()) > 0
+    assert area(player(char, 29, False, y=30)) > 0
+    for chain in moves.SPECIALS[char]["ground"] + moves.SPECIALS[char]["air"]:
+        assert reach.chain_arrays(char, tuple(chain)) is not None, chain
+
+
+@pytest.mark.parametrize("option, state", [
+    ("dash", {}), ("wavedash", {}), ("specials", {}), ("doublejump", {}),
+    ("fastfall", dict(action=29, ground=False, y=80, speed_y_self=-0.1, jumps_left=0)),
+    ("platformdrop", dict(y=27.2)), ("ledge", dict(action=253, ground=False, x=-88, y=-10,
+                                                    off_stage=True)),
+])
+def test_disabling_an_option_shrinks_reach(option, state):
+    p = player(melee.Character.FOX, **state)
+    with_it = reach.compute(p, 25)
+    without = reach.compute(p, 25, enabled=reach.ALL - {option})
+    assert not np.array_equal(with_it, without)
+
+
+def test_shield_and_landing_lag_delay_attacks():
+    fox = melee.Character.FOX
+    for state, option in ((dict(action=179), "shield"), (dict(action=74), "landinglag")):
+        p = player(fox, **state)
+        assert area(p, 12) < area(p, 12, enabled=reach.ALL - {option})
+
+
+def test_modes_and_ports():
+    two = ((1, melee.Character.FOX, -20.0), (3, melee.Character.MARTH, 20.0))
+    args = overlay.parse([])
+    assert overlay.Source(fake(mode=0x08, fighters=two), args).next() is None
+    assert [l[0] for l in overlay.Source(fake(fighters=two), args).next()[1]] == [(1, 0), (3, 0)]
+    only = overlay.parse(["--ports", "3"])
+    assert [l[0] for l in overlay.Source(fake(fighters=two), only).next()[1]] == [(3, 0)]
+
+
+def test_contrast_styles():
+    first_last = {}
+    for style in ("normal", "high", "bands"):
+        lut = common.colour_table(20, style).astype(int)
+        first_last[style] = np.abs(lut[1] - lut[20]).sum()
+        assert lut[0, 3] == 0 and lut[21, 3] == 0
+    assert first_last["high"] > first_last["normal"]
+    assert len({tuple(c) for c in common.colour_table(20, "bands")[1:21]}) == 4
+
+
+def test_projection():
+    cam = fake().camera()
+    mid, right, up = overlay.project(cam, [(0, 10, 0), (10, 10, 0), (0, 20, 0)], 1.2173)
+    assert np.allclose(mid, (0.5, 0.5))
+    assert right[0] > 0.5 and np.isclose(up[1], 0.5 - 10 / (200 * np.tan(np.radians(15))) / 2)
+
+
+@pytest.mark.parametrize("style", ["normal", "high", "bands"])
+def test_widget_draws_at_the_right_place(style):
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    from PySide6 import QtCore, QtGui, QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    args = overlay.parse(["--delay", "0", "--contrast", style])
+    game = fake(fighters=((1, melee.Character.FOX, -30.0), (2, melee.Character.MARTH, 30.0)))
+    source = overlay.Source(game, args)
+    w = overlay.make_widget(source, args)
+    w.resize(730, 600)
+    w.frame = source.next()
+    img = QtGui.QImage(730, 600, QtGui.QImage.Format_ARGB32)
+    img.fill(0)
+    w.render(img, QtCore.QPoint(), QtGui.QRegion(), QtWidgets.QWidget.RenderFlag(0))
+    img.save(f"/tmp/claude-0/overlay_{style}.png")
+    for x in (-27, 33):
+        at = overlay.project(w.frame[0], [(x, 8, 0)], args.picture_aspect)[0] * (730, 600)
+        assert img.pixelColor(int(at[0]), int(at[1])).alpha() > 0
+    assert img.pixelColor(5, 595).alpha() == 0
+
+
+def test_panel_changes_apply_live():
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    from PySide6 import QtWidgets
+    import panel
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    two = ((1, melee.Character.FOX, -20.0), (2, melee.Character.MARTH, 20.0))
+    args = overlay.parse(["--delay", "0"])
+    source = overlay.Source(fake(fighters=two), args)
+    controls = panel.make_panel(args, lambda: None)
+    find = lambda kind, name: controls.findChild(kind, name)
+    before = source.next()[1][0][1].copy()
+    find(QtWidgets.QSpinBox, "window").setValue(35)
+    assert args.window == 35 and not np.array_equal(source.next()[1][0][1], before)
+    find(QtWidgets.QCheckBox, "dash").setChecked(False)
+    assert "dash" not in common.enabled(args)
+    find(QtWidgets.QCheckBox, "port1").setChecked(False)
+    assert [layer[0] for layer in source.next()[1]] == [(2, 0)]
+    find(QtWidgets.QCheckBox, "port2").setChecked(False)
+    assert source.next() is None
+    find(QtWidgets.QSpinBox, "delay").setValue(3)
+    assert args.delay == 3
+
+
+@pytest.mark.parametrize("window", [(1600, 900), (800, 800), (730, 600)])
+@pytest.mark.parametrize("shape", [73 / 60, 4 / 3, 16 / 9])
+def test_picture_shape_is_detected(window, shape):
+    import align
+    width, height = window
+    x, y, w, h = (int(round(v)) for v in overlay.fit(width, height, shape))
+    pixels = np.zeros((height, width, 3), np.uint8)
+    pixels[y:y + h, x:x + w] = 90
+    assert align.detect_shape(pixels) == shape
+    pixels[y:y + h, x:x + w // 3] = 0          # part dark or covered: do not guess
+    assert align.detect_shape(pixels) is None
+
+
+def test_contrast_high_has_no_white():
+    for port in (None, 1, 2, 3, 4):
+        lut = common.colour_table(20, "high", port)[1:8, :3].astype(int)     # earliest frames
+        assert lut.min(axis=1).max() < 120
+
+
+def test_outline_is_only_the_border():
+    grid = reach.compute(player(melee.Character.FOX), 20)
+    fill, outline = (common.heat_rgba(grid, 20, "normal", show=s)[..., 3] > 0
+                     for s in ("fill", "outline"))
+    assert 0 < outline.sum() < fill.sum() / 3 and np.all(outline <= fill)
+    thick = common.heat_rgba(grid, 20, "normal", show="outline", width=8)[..., 3] > 0
+    assert thick.sum() > outline.sum()
+
+
+def test_manual_alignment():
+    args = overlay.parse([])
+    assert overlay.adjust((0, 0, 100, 100), args) == (0, 0, 100, 100)
+    args = overlay.parse(["--scale", "1.2", "--shift-x", "10", "--shift-y", "-5"])
+    assert overlay.adjust((0, 0, 100, 100), args) == pytest.approx((0, -15, 120, 120))
+
+
+def test_window_resizing():
+    base = (100, 200, 800, 600)
+    assert overlay.window_rect(base, overlay.parse([])) == base
+    args = overlay.parse(["--window-width", "150", "--window-height", "50", "--window-x", "10"])
+    assert overlay.window_rect(base, args) == (-90, 350, 1200, 300)
+
+
+def test_defaults():
+    args = overlay.parse([])
+    assert (args.contrast, args.show, args.outline_width, args.cell, args.window) == (
+        "normal", "both", 1, 0.15, 7)
+
+
+def test_delay_counts_game_frames():
+    source = overlay.Source(fake(), overlay.parse(["--delay", "2"]))
+    seen = [source.delayed(i, i * 0.008) for i in range(20)]     # one reading every 8 ms
+    assert seen[-1] == 14                    # 40 ms behind: at least 2 frames (33 ms) old
+
+
+def test_heatmap_follows_the_newest_position():
+    args = overlay.parse(["--delay", "0"])
+    source = overlay.Source(fake(), args, background=True)
+    while source.next() is None:
+        pass
+    source.game = fake(fighters=((1, melee.Character.FOX, 40.0),))
+    assert source.next()[1][0][2].position.x == 40.0
+    source.close()
+
+
+@pytest.mark.parametrize("char", stats.CHARACTERS)
+def test_grabs_are_separated(char):
+    p = player(char)
+    strikes, grabs = reach.compute(p, 20, split_grabs=True)
+    assert (grabs <= 20).any()
+    both = np.minimum(strikes, grabs)
+    assert np.array_equal(both, reach.compute(p, 20))          # same total reach as before
+    for show in ("fill", "outline", "both"):
+        img = common.heat_rgba(strikes, 20, "normal", show=show, width=1, grabs=grabs)[::-1]
+        purple = (img[..., :3] == common.GRAB_COLOUR).all(axis=2) & (img[..., 3] > 0)
+        assert purple.any() and not (purple & (grabs > 20)).any()
+
+
+# First active frame of (standing grab, dash grab).
+GRAB_FRAMES = {"FOX": (7, 12), "FALCO": (7, 12), "MARTH": (7, 10), "SHEIK": (7, 8),
+               "JIGGLYPUFF": (7, 11), "CPTFALCON": (7, 11), "PEACH": (7, 7),
+               "LUIGI": (7, 11), "DOC": (7, 11),
+               # Not checked against published frame data: recorded frame plus one, like the rest.
+               "MARIO": (7, 11), "DK": (8, 10), "KIRBY": (7, 11), "BOWSER": (9, 10), "LINK": (11, 12),
+               "YLINK": (11, 14), "NESS": (8, 10), "POPO": (7, 7), "NANA": (7, 7), "PIKACHU": (7, 11),
+               "PICHU": (7, 11), "SAMUS": (18, 18), "YOSHI": (18, 11), "MEWTWO": (7, 9),
+               "ZELDA": (13, 13), "GAMEANDWATCH": (7, 11), "GANONDORF": (7, 11), "ROY": (7, 10)}
+
+
+@pytest.mark.parametrize("char", stats.CHARACTERS)
+def test_grabs_start_on_the_right_frame(char):
+    first = tuple(int(reach.chain_arrays(char, (a,))[0][reach.chain_arrays(char, (a,))[6].any(1)][0])
+                  for a in moves.STANDARD_GRABS)
+    assert first == GRAB_FRAMES[char.name]
+    _, grabs = reach.compute(player(char), 6, split_grabs=True)
+    assert not (grabs <= 6).any()
+
+
+def test_attack_selection():
+    strikes, grabs = reach.compute(player(melee.Character.FOX), 18, split_grabs=True)
+    def shown(attacks, purple=True):
+        g, h = common.select(strikes, grabs, attacks, purple)
+        return common.heat_rgba(g, 18, "normal", show="both", width=1, grabs=h)[::-1, :, 3] > 0
+    assert np.array_equal(shown("hitboxes"), strikes <= 18)
+    assert np.array_equal(shown("grabs"), grabs <= 18)
+    assert np.array_equal(shown("grabs", False), grabs <= 18)
+    assert np.array_equal(shown("both"), np.minimum(strikes, grabs) <= 18)
+
+
+@pytest.mark.parametrize("show", ["outline", "both"])
+def test_fine_outline_keeps_the_shape(show):
+    strikes, grabs = reach.compute(player(melee.Character.MARTH), 12, split_grabs=True)
+    coarse = common.heat_rgba(strikes, 12, "normal", show=show, width=1, grabs=grabs)
+    fine = common.heat_rgba(strikes, 12, "normal", show=show, width=1, grabs=grabs, detail=2)
+    assert fine.shape[:2] == (coarse.shape[0] * 2, coarse.shape[1] * 2)
+    for image, k in ((coarse, 1), (fine, 2)):
+        rows, cols = np.nonzero(image[..., 3])
+        box = np.array([rows.min(), rows.max() + 1, cols.min(), cols.max() + 1]) / k
+        if k == 1:
+            expected = box
+    assert np.abs(box - expected).max() <= 1
+
+
+def test_hitboxes_are_round():
+    canvas = reach.Canvas(10, 0.3)
+    canvas.add(np.array([0.0]), np.array([20.0]), np.array([9.0]), np.array([3]))
+    rows, cols = np.nonzero(canvas.grid() == 3)
+    distance = np.hypot(rows - rows.mean(), cols - cols.mean())
+    assert distance.max() <= 31.0                                  # an octagon reaches ~32
+    assert abs(len(rows) - np.pi * 30 ** 2) < 0.04 * np.pi * 30 ** 2
+
+
+@pytest.mark.parametrize("cell,detail", [(0.3, 1), (0.2, 2), (0.3, 3), (0.15, 1.5)])
+def test_cropped_image_matches_the_whole_one(cell, detail):
+    strikes, grabs = reach.compute(player(melee.Character.FOX), 7, cell=cell, split_grabs=True)
+    args = (strikes, 7, "normal", None, 110, "both", 1, grabs, detail)
+    whole = common.heat_rgba(*args)
+    part, x, y, w, h = common.heat_rgba(*args, crop_only=True)
+    assert whole.shape[:2] == (h, w) and part.size < whole.size / 4
+    assert np.array_equal(whole[y:y + part.shape[0], x:x + part.shape[1]], part)
+    assert part[..., 3].sum(dtype=np.int64) == whole[..., 3].sum(dtype=np.int64)
+
+
+def launched(hitlag, stick=(0.0, 0.0), ground=False):
+    """Fake memory with a Fox in hitstun, knocked up and to the right."""
+    ram = bytearray(0x1800000)
+    base = fake(action=88)
+    ram[:] = base.read(0x80000000, len(ram))
+    fp = 0x80604000
+    for offset, values in ((0x80, (0.0, 0.0)), (0x8C, (2.0, 2.0)), (0xB0, (0.0, 20.0)),
+                           (0x620, stick), (0x195C, (hitlag,)), (0x2340, (30.0,))):
+        struct.pack_into(f">{len(values)}f", ram, fp + offset - 0x80000000, *values)
+    struct.pack_into(">I", ram, fp + 0xE0 - 0x80000000, 0 if ground else 1)
+    return memory.Melee(lambda a, n: bytes(ram[a - 0x80000000:a - 0x80000000 + n]))
+
+
+def test_knockback_physics():
+    launch = launched(0.0).launch(1)
+    (kind, points), = di.paths(launch)
+    assert kind == "path" and len(points) == 31                       # 30 frames of hitstun
+    step = 2.0 - launch.decay / np.sqrt(2)
+    assert np.allclose(points[1], (step, 20 + step - launch.gravity))
+    assert launched(0.0, ground=True).launch(1) is None
+    assert fake().launch(1) is None                                   # not damaged
+
+
+def test_di_turns_the_knockback():
+    turned = di.influence(2.0, 0.0, 0.0, 1.0, 18.0)                   # stick square to it
+    assert np.isclose(np.degrees(np.arctan2(turned[1], turned[0])), 18)
+    assert np.isclose(np.hypot(*turned), 2)
+    assert di.influence(2.0, 0.0, 1.0, 0.0, 18.0) == (2.0, 0.0)       # along it does nothing
+    kinds = [kind for kind, _ in di.paths(launched(5.0, stick=(-1.0, 0.0)).launch(1))]
+    assert kinds == ["none", "max", "max", "stick"]
+
+
+def test_path_stops_on_the_stage():
+    launch = launched(0.0).launch(1)._replace(floor=60.0, y=1.0, kbx=0.5, kby=-3.0)
+    points = di.fly(launch, launch.kbx, launch.kby)
+    assert len(points) == 2 and points[-1][1] == 0
+    assert len(di.fly(launch._replace(x=100.0), launch.kbx, launch.kby)) > 2      # off stage
+
+
+def test_di_lines_are_drawn_only_when_enabled():
+    from PySide6 import QtCore, QtGui, QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    for flags, expected in ((["--di-lines"], True), ([], False)):
+        args = overlay.parse(flags + ["--alpha", "0"])
+        source = overlay.Source(launched(5.0), args)
+        w = overlay.make_widget(source, args)
+        w.resize(640, 480)
+        w.frame = source.next()
+        w.frame = source.next()                                       # same result when paused
+        img = QtGui.QImage(640, 480, QtGui.QImage.Format_ARGB32)
+        img.fill(0)
+        w.render(img, QtCore.QPoint(), QtGui.QRegion(), QtWidgets.QWidget.RenderFlag(0))
+        cyan = sum(QtGui.QColor(img.pixel(i, j)).getRgb()[:3] == (0, 230, 255)
+                   for i in range(0, 640) for j in range(0, 480))
+        assert bool(source.lines) is expected and (cyan > 20) is expected
+        assert bool(source.marks) is expected
+
+
+def test_collision_box():
+    launch = launched(0.0).launch(1)._replace(ecb=((0, 16), (0, 4), (3, 10), (-3, 10)))
+    assert di.box(launch) == [(0, 36), (3, 30), (0, 24), (-3, 30)]
+    low = launch._replace(floor=60.0, y=1.0, kbx=0.0, kby=-3.0)
+    end = di.fly(low._replace(y=-1.0), 0.0, -3.0)[-1]
+    assert end == (0.0, -4)                        # lands when the box bottom meets the floor
+
+
+def test_lines_that_ko_are_marked():
+    launch = launched(0.0).launch(1)
+    assert launch.blast is None                                   # no stage loaded
+    zone = (-200.0, 200.0, 150.0, -100.0)
+    kinds = lambda **kw: [k for k, _ in di.paths(launch._replace(blast=zone, **kw))]
+    assert kinds() == ["path"]
+    assert kinds(x=190.0) == ["ko"]                               # off the right side
+    assert kinds(y=140.0, kby=4.0) == ["ko"]                      # off the top, still flying
+    assert kinds(y=149.0, kby=1.0) == ["path"]                    # too slow to die up there
+    # DI decides it: only the choices that carry far enough turn red.
+    hit = launch._replace(blast=(-200.0, 50.0, 500.0, -100.0), hitlag=5.0)
+    out = di.paths(hit)
+    assert [k for k, _ in out].count("ko") in (1, 2)
+
+
+def test_reads_blast_zone():
+    ram = bytearray(0x1800000)
+    struct.pack_into(">2f", ram, memory.STAGE_INFO + 0x10 - 0x80000000, 1.0, 2.0)
+    struct.pack_into(">4f", ram, memory.STAGE_INFO + 0x74 - 0x80000000, -224, 224, 200, -109)
+    game = memory.Melee(lambda a, n: bytes(ram[a - 0x80000000:a - 0x80000000 + n]))
+    assert game.blast_zone() == (-223, 225, 202, -107)
+
+
+def test_frame_marks():
+    points = [(0, 0)] * 31
+    assert list(di.ticks(points, 5)) == [5, 10, 15, 20, 25, 30]
+    assert list(di.ticks(points, 0)) == [] and list(di.ticks(points[:4], 5)) == []
+    assert overlay.parse([]).di_step == 5
+
+
+def test_panel_sections_fold():
+    from PySide6 import QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    args = overlay.parse([])
+    w = panel.make_panel(args, lambda: None)
+    w.show()
+    closed = w.height()
+    for name, inside in (("sizing", ("show_frame", "scale", "window_width", "auto_shape", "cover")),
+                         ("detail", ("outline_width", "outline_cell", "cell")),
+                         ("movement", ("dash", "shield", "float")),
+                         ("movelist", ("move_aerials", "move_specials"))):
+        body = w.findChild(QtWidgets.QWidget, name)
+        controls = [w.findChild(QtWidgets.QWidget, n) for n in inside]
+        assert all(body.isAncestorOf(c) and not c.isVisible() for c in controls)
+        head = w.findChild(QtWidgets.QToolButton, name + "_head")
+        head.setChecked(True)
+        assert all(c.isVisible() for c in controls) and w.height() > closed
+        head.setChecked(False)
+        app.processEvents()
+        assert w.height() <= closed + 2
+    w.findChild(QtWidgets.QDoubleSpinBox, "scale").setValue(1.2)
+    assert args.scale == 1.2
+    w.close()
+
+
+@pytest.mark.parametrize("char", stats.CHARACTERS)
+def test_every_move_can_be_switched_off(char):
+    everything = [c for c in moves.CATEGORY_KEYS]
+    for state in (dict(), dict(ground=False, y=30.0), dict(action=253)):
+        strikes, grabs = reach.compute(player(char, **state), 30, split_grabs=True,
+                                       off=moves.expand(everything))
+        assert not (strikes <= 30).any() and not (grabs <= 30).any()
+    for chains in moves.SPECIALS[char].values():               # every special has a name
+        assert all(moves.move_key(char, chain) in ("neutralb", "sideb", "upb", "downb", "grab")
+                   for chain in chains)
+
+
+def test_switching_off_moves():
+    p = player(melee.Character.MARTH)
+    full = reach.compute(p, 20) <= 20
+    for key in ("fsmash", "aerials", "grabs", "specials"):
+        part = reach.compute(p, 20, off=moves.expand([key])) <= 20
+        assert not (part & ~full).any(), key
+    _, grabs = reach.compute(p, 20, split_grabs=True, off=moves.expand(["grabs"]))
+    assert not (grabs <= 20).any()
+    assert moves.expand(["grabs", "nair"]) == {"grab", "dashgrab", "nair"}
+    assert common.moves_off(overlay.parse(["--disable-moves", "smashes"])) == {
+        "fsmash", "usmash", "dsmash"}
+
+
+def test_move_menu():
+    from PySide6 import QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    args = overlay.parse(["--disable", "specials", "--disable-moves", "nair"])
+    w = panel.make_panel(args, lambda: None)
+    w.show()
+    find = lambda kind, name: w.findChild(kind, name)
+    box = lambda key: find(QtWidgets.QCheckBox, f"move_{key}")
+    assert not box("specials").isChecked() and not box("nair").isChecked()
+    assert find(QtWidgets.QCheckBox, "specials") is None            # only one Specials switch
+    find(QtWidgets.QToolButton, "movelist_head").setChecked(True)
+    assert box("aerials").isVisible() and not box("fair").isVisible()
+    find(QtWidgets.QToolButton, "aerials_head").setChecked(True)
+    assert box("fair").isVisible()
+    box("fair").setChecked(False)
+    box("aerials").setChecked(False)
+    assert not box("fair").isEnabled()
+    assert {"nair", "fair", "uair", "upb"} <= common.moves_off(args)
+    box("aerials").setChecked(True)
+    box("specials").setChecked(True)
+    assert common.moves_off(args) == {"nair", "fair"} and "specials" in common.enabled(args)
+    for button in w.findChildren(QtWidgets.QToolButton):
+        button.setChecked(True)
+    app.processEvents()
+    assert w.height() <= app.primaryScreen().availableGeometry().height()
+    w.close()
+
+
+def test_moves_under_way_are_recognised():
+    C = melee.Character
+    for char, action, key in ((C.FOX, 348, "sideb"), (C.FALCO, 356, "upb"), (C.MARTH, 350, "sideb"),
+                              (C.PEACH, 360, "sideb"), (C.LUIGI, 351, "sideb"), (C.FOX, 45, "jab")):
+        assert moves.move_key(char, (action,)) == key
+
+
+def test_all_moves_on_and_off():
+    from PySide6 import QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    args = overlay.parse(["--disable-moves", "nair"])
+    w = panel.make_panel(args, lambda: None)
+    press = lambda name: w.findChild(QtWidgets.QPushButton, name).click()
+    press("all_off")
+    assert common.moves_off(args) == set(moves.MOVE_KEYS)
+    w.findChild(QtWidgets.QCheckBox, "move_aerials").setChecked(True)      # just aerials back
+    assert common.moves_off(args) == set(moves.MOVE_KEYS) - {"fair", "bair", "uair", "dair"}
+    press("all_on")
+    assert not common.moves_off(args)
+    assert all(w.findChild(QtWidgets.QCheckBox, f"move_{k}").isChecked()
+               for k in moves.CATEGORY_KEYS + moves.MOVE_KEYS)
+
+
+# -- lasers, Rest and the ledge ----------------------------------------------
+
+def reached(grid, x, y, window):
+    col = int(round((x - reach.X_MIN) / reach.CELL))
+    row = int(round((y - reach.Y_MIN) / reach.CELL))
+    return int(grid[row, col]) if grid[row, col] <= window else None
+
+
+@pytest.mark.parametrize("char,fire,speed", [(melee.Character.FOX, 6, 7), (melee.Character.FALCO, 17, 5)])
+def test_laser_from_firing_loop(char, fire, speed):
+    p = player(char, 342, action_frame=1)
+    window = fire + 6
+    grid = reach.compute(p, window, enabled={"specials"})
+    gun = lasers.BLASTERS[char]
+    x0, y = gun.ground_muzzle
+    assert reached(grid, x0, y, window) == fire - 1
+    assert reached(grid, x0 + 4 * speed, y, window) == fire + 3
+    assert reached(grid, x0 + 10 * speed, y, window) is None
+    off = reach.compute(p, window, enabled={"specials"}, off=moves.expand(["neutralb"]))
+    assert reached(off, x0 + 4 * speed, y, window) is None
+
+
+def test_short_hop_laser_needs_a_long_enough_window():
+    p = player(melee.Character.FOX)
+    assert not (reach.compute(p, 7, enabled={"specials"})[:, -200:] <= 7).any()
+    wide = reach.compute(p, 30, enabled={"specials"})
+    assert (wide <= 30)[:, int((80 - reach.X_MIN) / reach.CELL)].any()
+
+
+def test_laser_in_flight_is_swept_forward():
+    p = player(melee.Character.FALCO)
+    grid = reach.compute(p, 7, enabled=(), projectiles=[(30.0, 50.0, -5.0, 0.0, 40, 1.0, 0.0)])
+    assert reached(grid, 30, 50, 7) == 1
+    assert reached(grid, 30 - 20, 50, 7) == 4
+    assert reached(grid, 30 - 40, 50, 7) is None
+    short = reach.compute(p, 7, enabled=(), projectiles=[(30.0, 50.0, -5.0, 0.0, 2, 1.0, 0.0)])
+    assert reached(short, 30 - 20, 50, 7) is None
+
+
+def poke(game):
+    """Make a fake game writable."""
+    ram, base_read = {}, game.read
+
+    def put(a, fmt, *v):
+        for i, b in enumerate(struct.pack(">" + fmt, *v)):
+            ram[a + i] = b
+
+    game.read = lambda a, n: bytes(ram.get(a + i, base_read(a + i, 1)[0]) for i in range(n))
+    return put
+
+
+def add_item(put, owner=0x80500100, state=1, x=20.0, y=8.0, vx=7.0, vy=0.0):
+    item = 0x80802000
+    put(memory.ITEM_LISTS, "I", 0x80800000)
+    put(0x80800000 + 4 * memory.ITEM_LIST, "I", 0x80801000)
+    put(0x80801000 + 0x2C, "I", item)
+    put(item + 0x518, "I", owner)
+    put(item + 0x40, "2f", vx, vy)
+    put(item + 0x4C, "2f", x, y)
+    put(item + 0xD44, "f", 30.0)
+    box = item + memory.HITBOXES + memory.HITBOX_SIZE      # the second of the four
+    put(box, "I", state)
+    put(box + 0x1C, "f", 2.5)
+    put(box + 0x4C, "2f", x + 1, y)
+
+
+def test_reads_own_projectiles_from_memory():
+    game = fake(fighters=((1, melee.Character.SHEIK, 10.0),))
+    put = poke(game)
+    assert game.projectiles(1) == []
+    add_item(put)
+    assert game.projectiles(1) == [(0x80801000, 20.0, 8.0, 7.0, 0.0, 30.0, ((21.0, 8.0, 2.5),))]
+    assert game.projectiles(2) == []
+    add_item(put, state=0)                        # hitbox switched off
+    assert game.projectiles(1) == []
+    add_item(put, owner=0x80501234)               # somebody else's
+    assert game.projectiles(1) == []
+
+
+def test_gravity_is_measured_from_successive_reads(monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(overlay.time, "monotonic", lambda: clock[0])
+    source = overlay.Source(fake(), overlay.parse([]))
+    p = player(melee.Character.PEACH)
+    item = lambda vy: [(1, 0.0, 30.0, 2.0, vy, None, ((0.0, 30.0, 3.0),))]
+    live = {}
+    assert source.flying(item(1.0), p, live)[0][-1] == 0
+    source.falling = live
+    clock[0] += 2 / 60
+    assert source.flying(item(0.8), p, {})[0][-1] == pytest.approx(-0.1)
+
+
+def test_falling_projectile_curves_down():
+    p = player(melee.Character.PEACH)
+    grid = reach.compute(p, 10, enabled=(), projectiles=[(0.0, 60.0, 3.0, 0.0, 99, 2.0, -0.2)])
+    assert reached(grid, 30, 60 - 0.2 * 55, 10) == 10
+    assert reached(grid, 30, 60, 10) is None
+    off = reach.compute(p, 10, enabled=(), off={"projectile"},
+                        projectiles=[(0.0, 60.0, 3.0, 0.0, 99, 2.0, -0.2)])
+    assert reached(off, 30, 60 - 0.2 * 55, 10) is None
+
+
+def test_nana_is_drawn_with_popo():
+    game = fake(fighters=((1, melee.Character.POPO, 10.0),))
+    put = poke(game)
+    assert game.player(1, follower=True) is None
+    gobj, fp = 0x80510000, 0x80700100 + 0x100000
+    put(memory.SLOTS + 0xB4, "I", gobj)
+    put(gobj + 0x2C, "I", fp)
+    put(fp, "I", gobj)
+    put(fp + 4, "I", melee.Character.NANA.value)
+    put(fp + 0x10, "I", 14)
+    for name, offset in memory.ATTRIBUTES.items():
+        put(fp + offset, "I" if name == "max_jumps" else "f",
+            getattr(stats.FALLBACK[melee.Character.NANA], name))
+    assert game.player(1, follower=True).character == melee.Character.NANA
+    shown = overlay.Source(game, overlay.parse(["--ports", "1"])).next()[1]
+    assert [s[0] for s in shown] == [(1, 0), (1, 1)]
+
+
+@pytest.mark.parametrize("char", stats.CHARACTERS)
+def test_every_listed_special_has_data_and_a_toggle(char):
+    specials = moves.SPECIALS[char]
+    for chain in specials["ground"] + specials["air"]:
+        assert reach.chain_arrays(char, tuple(chain)) is not None, chain
+        assert moves.move_key(char, chain) in moves.MOVE_KEYS, chain
+
+
+def test_nicks_replay_button():
+    from PySide6 import QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    args = overlay.parse([])
+    window = panel.make_panel(args, lambda: None)
+    window.findChild(QtWidgets.QPushButton, "nicks_replay").click()
+    assert args.window_height == 90.6 and args.window_y == -5
+
+
+@pytest.mark.parametrize("state", [369, 370, 371, 372])
+def test_rest_states(state):
+    puff = melee.Character.JIGGLYPUFF
+    asleep = player(puff, state, action_frame=30)
+    assert area(asleep, 25) == 0
+    starting = player(puff, state, action_frame=0)
+    assert 0 < area(starting, 25) < area(player(puff), 25) / 10
+
+
+def test_no_threat_while_dead_or_held():
+    for state in (0, 223, 239):
+        assert area(player(melee.Character.FOX, state)) == 0
+
+
+def ledge_player(char, state=253, **kw):
+    return player(char, state, False, x=-70.0, y=-14.0, off_stage=True, **kw)
+
+
+def test_ledge_jump_clears_the_ledge():
+    p = ledge_player(melee.Character.FOX)
+    canvas = reach.Canvas(25, reach.CELL)
+    planner = reach.Planner(p, stats.FALLBACK[p.character], 25, frozenset({"ledge"}), canvas)
+    planner.ledge_jump(14)
+    assert planner.paths and min(path[20][1] for path in planner.paths) > 14
+
+
+def test_ledgedash_reaches_the_stage():
+    fox = ledge_player(melee.Character.FOX)
+    on = reach.ALL
+    full = reach.compute(fox, 30, enabled=on)
+    none = reach.compute(fox, 30, enabled=on - {"wavedash"})
+    assert (full < none).any()
+
+
+def test_cannot_act_during_the_catch():
+    catching = ledge_player(melee.Character.MARTH, 252, action_frame=1)
+    assert area(catching, 6) == 0
+    assert area(ledge_player(melee.Character.MARTH), 6) > 0
+
+
+@pytest.mark.parametrize("state", [254, 255, 256, 257, 258, 259, 260, 262])
+@pytest.mark.parametrize("char", stats.CHARACTERS)
+def test_ledge_options_under_way(char, state):
+    p = ledge_player(char, state, action_frame=3)
+    reach.compute(p, 25)
+    assert area(ledge_player(char, state, action_frame=1), 7) <= area(player(char), 25)
+
+
+# -- edge cancels -------------------------------------------------------------
+
+def landing(speed=2.0, **kw):
+    """Fox in aerial landing lag on a platform, moving right."""
+    return player(melee.Character.FOX, 72, y=27.0, speed_ground_x_self=speed, **kw)
+
+
+def test_edge_cancel_frees_the_character_early():
+    p = landing()
+    stuck = reach.compute(p, 7, edges=(-20.0, 20.0))        # edge too far away
+    cancelled = reach.compute(p, 7, edges=(-20.0, 3.0))
+    assert not (stuck <= 7).any()
+    assert (cancelled <= 7).any()
+
+
+def test_no_edge_cancel_when_sliding_the_other_way_or_without_edges():
+    assert area(landing(), 7) == 0
+    assert area(landing(-2.0), 7, edges=(-40.0, 3.0)) == 0
+
+
+def test_wavedash_off_a_platform_drops():
+    p = player(melee.Character.FOX, y=27.0)
+    flat = reach.compute(p, 25, enabled={"wavedash", "landinglag"})
+    edge = reach.compute(p, 25, enabled={"wavedash", "landinglag"}, edges=(-4.0, 4.0))
+    low = slice(0, int((-15 - reach.Y_MIN) / reach.CELL))     # well below the platform
+    assert (edge[low] <= 25).sum() > (flat[low] <= 25).sum()
+
+
+def test_reads_floor_edges_across_joined_lines():
+    game = fake()
+    put = poke(game)
+    assert game.floor_edges(1) is None
+    fp = game.fighter(1)
+    points, lines, data = 0x80900000, 0x80901000, 0x80902000
+    put(memory.STAGE_POINTS, "I", points)
+    put(memory.STAGE_LINES, "I", lines)
+    put(fp + memory.FLOOR_LINE, "I", 0)
+    for i, x in enumerate((-60.0, 0.0, 60.0, 60.0)):
+        put(points + 0x18 * i + 8, "2f", x, 0.0 if i < 3 else -20.0)
+    # two floor lines end to end, then a wall going down
+    for i, (v0, v1, prev, nxt, kind) in enumerate(((0, 1, -1, 1, 1), (1, 2, 0, 2, 1),
+                                                   (2, 3, 1, -1, 4))):
+        put(data + 0x10 * i, "2H4h", v0, v1, prev, nxt, -1, -1)
+        put(lines + 8 * i, "2I", data + 0x10 * i, memory.LINE_ENABLED | kind)
+    assert game.floor_edges(1) == (-60.0, 60.0)
+    put(fp + 0xE0, "I", 1)                                    # airborne
+    assert game.floor_edges(1) is None
+
+
+# -- hop heights and shieldstun -------------------------------------------------
+
+def test_short_and_full_hop_switch_separately():
+    p = player(melee.Character.FOX, 179)
+    def height(enabled):
+        grid = reach.compute(p, 20, enabled=enabled, off=moves.expand(["specials", "grabs"]))
+        return np.flatnonzero((grid <= 20).any(axis=1)).max()
+    both = {"shorthop", "fullhop", "shield"}
+    assert height(both) == height(both - {"shorthop"}) > height(both - {"fullhop"})
+    assert height(both - {"fullhop"}) > height({"shield"})
+
+
+def test_shieldstun_delays_everything_out_of_shield():
+    p = player(melee.Character.FOX, 181)
+    free = reach.compute(p, 20)
+    stuck = reach.compute(p, 20, stun=6)
+    assert stuck.min() == free.min() + 6
+    assert np.array_equal(reach.compute(p, 20, enabled=reach.ALL - {"shieldstun"}, stun=6), free)
+
+
+def test_reads_shieldstun_from_the_animation():
+    game = fake(action=181)
+    put = poke(game)
+    fp = game.fighter(1)
+    assert game.shield_stun(1) == 0
+    gobj = game.u32(fp)
+    put(gobj + 0x28, "I", 0x80A00000)                        # root joint
+    put(0x80A00000 + 0x10, "I", 0x80A00100)                  # its child holds the animation
+    put(0x80A00100 + 0x7C, "I", 0x80A00200)
+    put(0x80A00200 + 0x0C, "f", 19.0)                        # length
+    put(fp + 0x89C, "f", 19.1 / 8)                           # sped up to last 8 frames
+    assert game.shield_stun(1) == 8
+    put(fp + 0x894, "f", 3 * 19.1 / 8)
+    assert game.shield_stun(1) == 5
+    put(fp + 0x10, "I", 179)
+    assert game.shield_stun(1) == 0
+
+
+@pytest.mark.parametrize("char", stats.CHARACTERS)
+def test_aerials_from_a_plain_hop_are_drawn(char):
+    only_aerials = moves.expand(["ground", "smashes", "grabs", "specials", "other"])
+    for hop in ("shorthop", "fullhop"):
+        grid = reach.compute(player(char), 25, enabled={hop}, off=only_aerials)
+        assert (grid <= 25).any(), hop
+
+
+def test_accepts_vanilla_and_training_mode_only():
+    def disc(game, revision=2):
+        header = game + b"\x00" + bytes([revision])
+        return lambda address, size: header[address - 0x80000000:][:size]
+
+    for game in (b"GALE01", b"GTME01"):
+        overlay.check_game(disc(game))
+    for bad in (disc(b"GALJ01"), disc(b"GALE01", 0)):
+        with pytest.raises(SystemExit):
+            overlay.check_game(bad)
