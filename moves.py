@@ -1,0 +1,256 @@
+"""Action IDs of each move. A chain is a move made of several game states in a row.
+
+A chain entry is an action ID, (action ID, last frame to play), or ("wait", frames)
+where the game state leading into the hit was never recorded.
+"""
+from melee import Character as C
+
+GROUND = [[i] for i in (44, 51, 53, 55, 56, 57, 60, 63, 64, 212)]
+AERIALS = [65, 66, 67, 68, 69]
+DASH = [[50], [214]]
+STANDARD_GRABS = (212, 214)            # standing and running grab
+COMMAND_GRABS = {
+    C.CPTFALCON: (353, 354), C.GANONDORF: (353, 354), C.BOWSER: (347, 353), C.YOSHI: (346, 351),
+    C.KIRBY: (353, 371), C.MEWTWO: (351, 352),
+    C.LINK: (360,), C.YLINK: (360,), C.SAMUS: (357,),       # tether grabs in the air
+}   # Falcon Dive catches rather than strikes
+
+
+def is_grab(char, chain):
+    first = chain[0]
+    return first in STANDARD_GRABS or first in COMMAND_GRABS.get(char, ())
+
+
+OUT_OF_SHIELD = [[212], [63]]          # grab, jump-cancelled up smash
+# Jigglypuff's Rest is one of four states (facing x ground/air); only one was recorded.
+REST_ALIASES = {369: 371, 370: 371, 372: 371}
+
+PEACH_FSMASH = [[349], [350], [351]]
+FLOAT_AERIALS = [344, 345, 346, 347, 348]
+
+_SPACIE = {
+    "ground": [[360], [347, 348, 349], [353]],
+    "air": [[365], [350, 351, 352], [354, 356]],
+    "up": [[353]],
+}
+_FALCO = {                              # no hitbox recorded for his grounded up-B charge
+    "ground": [[360], [347, 348, 349]],
+    "air": _SPACIE["air"],
+    "up": [],
+}
+SPECIALS = {
+    C.FOX: _SPACIE,
+    C.FALCO: _FALCO,
+    C.MARTH: {
+        "ground": [[("wait", 10), 343], [(349, 14), (350, 20), (353, 19), 356], [(349, 14), 351],
+                   [(349, 14), (350, 20), 354], [367]],
+        "air": [[("wait", 10), 347], [(358, 14), (359, 20)], [368]],
+        "up": [[367]],
+    },
+    C.SHEIK: {
+        "ground": [[349, 350, 351], [355]],
+        "air": [[352, 353], [358]],
+        "up": [[355]],
+    },
+    C.JIGGLYPUFF: {
+        "ground": [[363], [371], [365]],
+        "air": [[364], [371], [366]],
+        "up": [[365]],
+    },
+    C.CPTFALCON: {
+        "ground": [[347], [349], [353], [357]],
+        "air": [[348], [351], [354], [359]],
+        "up": [[353]],
+    },
+    C.PEACH: {
+        "ground": [[354, 360], [361]],
+        "air": [[357, 360], [363]],
+        "up": [[361]],
+    },
+    C.LUIGI: {
+        "ground": [[343, 351], [355], [357]],
+        "air": [[349, 351], [356], [358]],
+        "up": [[355]],
+    },
+    C.DOC: {
+        "ground": [[345], [347], [349]],
+        "air": [[346], [348], [350]],
+        "up": [[347]],
+    },
+    C.MARIO: {
+        "ground": [[345], [347], [349]],
+        "air": [[346], [348], [350]],
+        "up": [[347]],
+    },
+    C.DK: {
+        "ground": [[372], [373], [379], [381], [383, 384]],
+        "air": [[377], [378], [380], [382]],
+        "up": [[381]],
+    },
+    C.KIRBY: {
+        "ground": [[353, 354]],
+        "air": [[371, 372], [390], [397]],
+        "up": [],
+    },
+    C.BOWSER: {
+        "ground": [[347], [359]],
+        "air": [[353], [360], [362, 363]],
+        "up": [[359]],
+    },
+    C.LINK: {"ground": [[356]], "air": [[357], [360]], "up": [[356]]},
+    C.YLINK: {"ground": [[356]], "air": [[357], [360]], "up": [[356]]},
+    C.NESS: {"ground": [], "air": [[365]], "up": []},
+    C.POPO: {"ground": [[341], [344]], "air": [[342], [345], [346]], "up": []},
+    C.NANA: {"ground": [[341], [344]], "air": [[342], [345], [346]], "up": []},
+    C.PIKACHU: {"ground": [[353, 354]], "air": [[350], [356, 357]], "up": [[353, 354]]},
+    C.PICHU: {"ground": [], "air": [[350]], "up": []},
+    C.SAMUS: {"ground": [[353]], "air": [[354], [357]], "up": [[353]]},
+    C.YOSHI: {"ground": [[346], [366]], "air": [[351], [357], [362], [368]], "up": []},
+    C.MEWTWO: {"ground": [[342], [343], [351]], "air": [[347], [348], [352]], "up": []},
+    C.ZELDA: {"ground": [[341], [349]], "air": [[342], [352]], "up": [[349]]},
+    C.GAMEANDWATCH: {                  # Judge has nine random versions: all are included
+        "ground": [[353], *[[i] for i in range(355, 364)], [373]],
+        "air": [[354], *[[i] for i in range(364, 373)], [374]],
+        "up": [[373]],
+    },
+    C.GANONDORF: {
+        "ground": [[347], [349, 350], [353], [357]],
+        "air": [[348], [351], [354], [359]],
+        "up": [[353]],
+    },
+    C.ROY: {
+        "ground": [[("wait", 10), 343], [("wait", 10), 344], [(349, 14), (350, 20), (353, 19), 356],
+                   [(349, 14), 351], [(349, 14), (350, 20), 354], [367]],
+        "air": [[("wait", 10), 347], [(358, 14), (359, 20)], [368]],
+        "up": [[367]],
+    },
+}
+
+# Characters whose normal attacks live in their own game states.
+EXTRA_GROUND = {C.PEACH: PEACH_FSMASH, C.GAMEANDWATCH: [[341], [345], [346]],
+                C.NESS: [[341], [342], [345]]}
+EXTRA_AERIALS = {C.GAMEANDWATCH: [347, 348, 349]}
+EXTRA_DASH = {C.KIRBY: [[351]]}
+
+
+def aerials(char):
+    return AERIALS + EXTRA_AERIALS.get(char, [])
+
+
+# What can be switched off: (category key, label, [(move key, label)]).
+CATEGORIES = [
+    ("ground", "Jab and tilts", [("jab", "Jab"), ("ftilt", "Forward tilt"),
+                                 ("utilt", "Up tilt"), ("dtilt", "Down tilt")]),
+    ("smashes", "Smashes", [("fsmash", "Forward smash"), ("usmash", "Up smash"),
+                            ("dsmash", "Down smash")]),
+    ("aerials", "Aerials", [("nair", "Neutral air"), ("fair", "Forward air"),
+                            ("bair", "Back air"), ("uair", "Up air"), ("dair", "Down air")]),
+    ("grabs", "Grabs", [("grab", "Standing grab"), ("dashgrab", "Dash grab")]),
+    ("specials", "Specials", [("neutralb", "Neutral special"), ("sideb", "Side special"),
+                              ("upb", "Up special"), ("downb", "Down special")]),
+    ("other", "Other attacks", [("dashattack", "Dash attack"), ("ledgeattack", "Ledge attack"),
+                                ("projectile", "Projectiles in flight")]),
+]
+CATEGORY_KEYS = tuple(c[0] for c in CATEGORIES)
+MOVE_KEYS = tuple(key for c in CATEGORIES for key, _ in c[2])
+
+_NORMALS = {key: ids for key, ids in (
+    ("jab", (44, 45, 46, 47, 48, 49)), ("dashattack", (50,)), ("ftilt", (51, 52, 53, 54, 55)),
+    ("utilt", (56,)), ("dtilt", (57,)), ("fsmash", (58, 59, 60, 61, 62)), ("usmash", (63,)),
+    ("dsmash", (64,)), ("nair", (65,)), ("fair", (66,)), ("bair", (67,)), ("uair", (68,)),
+    ("dair", (69,)), ("grab", (212,)), ("dashgrab", (214,)), ("ledgeattack", (256, 257)))}
+_NORMAL_KEY = {i: key for key, ids in _NORMALS.items() for i in ids}
+_PEACH_KEY = {344: "nair", 345: "fair", 346: "bair", 347: "uair", 348: "dair",
+              349: "fsmash", 350: "fsmash", 351: "fsmash"}
+
+_CHARACTER_KEY = {
+    C.PEACH: _PEACH_KEY,
+    C.GAMEANDWATCH: {341: "jab", 343: "jab", 345: "dtilt", 346: "fsmash", 347: "nair",
+                     348: "bair", 349: "uair"},
+    C.NESS: {341: "fsmash", 342: "usmash", 345: "dsmash"},
+    C.KIRBY: {351: "dashattack"},
+    C.LINK: {360: "grab"}, C.YLINK: {360: "grab"}, C.SAMUS: {357: "grab"},
+}
+
+# The first action ID of each special's chain.
+_SPACIE_KEYS = {"neutralb": (341, 342, 343, 344, 345, 346),   # the laser
+                "downb": (360, 365), "sideb": (347, 350), "upb": (353, 354)}
+_SPECIAL_KEYS = {
+    C.FOX: _SPACIE_KEYS,
+    C.FALCO: _SPACIE_KEYS,
+    C.MARTH: {"neutralb": (343, 347), "sideb": (349, 358), "upb": (367, 368)},
+    C.SHEIK: {"sideb": (349, 352), "upb": (355, 358)},
+    C.JIGGLYPUFF: {"sideb": (363, 364), "upb": (365, 366), "downb": (369, 370, 371, 372)},
+    C.CPTFALCON: {"neutralb": (347, 348), "sideb": (349, 351), "upb": (353, 354),
+                  "downb": (357, 359)},
+    C.PEACH: {"sideb": (354, 357), "upb": (361, 363)},
+    C.LUIGI: {"sideb": (343, 349), "upb": (355, 356), "downb": (357, 358)},
+    C.DOC: {"sideb": (345, 346), "upb": (347, 348), "downb": (349, 350)},
+    C.MARIO: {"sideb": (345, 346), "upb": (347, 348), "downb": (349, 350)},
+    C.DK: {"neutralb": (372, 373, 377, 378), "sideb": (379, 380), "upb": (381, 382),
+           "downb": (383, 384)},
+    C.KIRBY: {"neutralb": (353, 354, 371, 372), "upb": (390,), "downb": (397,)},
+    C.BOWSER: {"sideb": (347, 353), "upb": (359, 360), "downb": (362, 363)},
+    C.LINK: {"upb": (356, 357)},
+    C.YLINK: {"upb": (356, 357)},
+    C.NESS: {"upb": (365,)},
+    C.POPO: {"neutralb": (341, 342), "sideb": (344, 345, 346)},
+    C.NANA: {"neutralb": (341, 342), "sideb": (344, 345, 346)},
+    C.PIKACHU: {"sideb": (350,), "upb": (353, 356)},
+    C.PICHU: {"sideb": (350,)},
+    C.SAMUS: {"upb": (353, 354)},
+    C.YOSHI: {"neutralb": (346, 351), "sideb": (357, 362), "downb": (366, 368)},
+    C.MEWTWO: {"neutralb": (342, 343, 347, 348), "sideb": (351, 352)},
+    C.ZELDA: {"neutralb": (341, 342), "upb": (349, 352)},
+    C.GAMEANDWATCH: {"neutralb": (353, 354), "sideb": tuple(range(355, 373)), "upb": (373, 374)},
+    C.GANONDORF: {"neutralb": (347, 348), "sideb": (349, 351), "upb": (353, 354),
+                  "downb": (357, 359)},
+    C.ROY: {"neutralb": (343, 344, 347), "sideb": (349, 358), "upb": (367, 368)},
+}
+
+
+def _later_states():
+    """{character: {action ID: key}} for the follow-up states of each special's chain.
+
+    Needed to recognise a move that is already under way.
+    """
+    out = {}
+    for char, keys in _SPECIAL_KEYS.items():
+        table = out.setdefault(char, {})
+        chains = _SPACIE if char == C.FALCO else SPECIALS[char]      # Falco's up-B too
+        for chain in sum(chains.values(), []):
+            ids = [e[0] if isinstance(e, tuple) else e for e in chain
+                   if not (isinstance(e, tuple) and e[0] == "wait")]
+            for key, firsts in keys.items():
+                if ids[0] in firsts:
+                    table.update({i: key for i in ids})
+    return out
+
+
+_LATER_STATES = _later_states()
+
+
+def move_key(char, chain):
+    """Which move a chain (or a single action ID) belongs to, or None if it is not listed."""
+    first = chain[0]
+    if isinstance(first, tuple):
+        if first[0] == "wait":
+            first = chain[1]
+        else:
+            first = first[0]
+    own = _CHARACTER_KEY.get(char, {})
+    if first in own:
+        return own[first]
+    for key, ids in _SPECIAL_KEYS.get(char, {}).items():
+        if first in ids:
+            return key
+    return _NORMAL_KEY.get(first) or _LATER_STATES.get(char, {}).get(first)
+
+
+def expand(disabled):
+    """Move keys covered by a mix of category and move keys."""
+    off = set(disabled)
+    for category, _, moves in CATEGORIES:
+        if category in disabled:
+            off.update(key for key, _ in moves)
+    return frozenset(off) - frozenset(CATEGORY_KEYS)

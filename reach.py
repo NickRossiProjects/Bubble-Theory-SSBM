@@ -1,0 +1,738 @@
+"""Which points could a character hit within the next N frames?
+
+A 2D approximation: build movement paths (walk, dash, wavedash, jumps, ledge...), then from
+each point on a path where an attack could start, paint that attack's recorded hitboxes.
+"""
+from functools import lru_cache
+
+import cv2
+import numpy as np
+import melee
+from melee import Action as A, Character as C
+
+import moves
+import stats as stats_module
+import lasers as laser_data
+
+FD = melee.FrameData()
+
+OPTIONS = ("dash", "wavedash", "shorthop", "fullhop", "doublejump", "fastfall",
+           "platformdrop", "ledge", "specials", "landinglag", "shield", "shieldstun", "float")
+ALL = frozenset(OPTIONS)
+
+X_MIN, X_MAX, Y_MIN, Y_MAX = -110.0, 110.0, -60.0, 100.0
+CELL = 0.15                      # world units per heatmap pixel
+NEVER = 65535
+
+DAMAGED = range(75, 92)
+SPECIAL_FALL = (35, 36, 37)
+SHIELDING = range(178, 183)
+SHIELD_STUN = 181
+LEDGE = (252, 253)                # catching and hanging
+CATCH_FRAMES = 7
+LEDGE_GETUPS = range(254, 260)    # get up, attack and roll; even numbers are the 100%+ versions
+LEDGE_JUMPS = (260, 262)          # the climb before a ledge jump leaves the ledge
+# Frames before a ledge jump is airborne: (under 100%, 100% and over). Others are estimates.
+LEDGE_JUMP_TIME = {C.FOX: (14, 19), C.FALCO: (14, 18), C.MARTH: (11, 18), C.CPTFALCON: (11, 18)}
+DEAD = range(0, 11)
+MULTIJUMP = range(341, 346)          # Jigglypuff's and Kirby's extra jumps
+HELD = frozenset(range(223, 233)) | frozenset(range(239, 244))     # grabbed or being thrown
+SHINE = range(360, 370)
+LANDING_SPECIAL_LAG = 10        # after an air dodge
+AIRDODGE_X = 2.96               # horizontal speed of a long wavedash
+WALK_ACCEL = 0.15               # how quickly walking builds up, per frame
+SAMPLE = 4                      # how often (frames) to try a double jump, fast fall, etc.
+
+
+def axes(cell):
+    return np.arange(X_MIN, X_MAX + 1e-6, cell), np.arange(Y_MIN, Y_MAX + 1e-6, cell)
+
+
+def frames_of(char, action_id):
+    if char == C.JIGGLYPUFF:
+        action_id = moves.REST_ALIASES.get(action_id, action_id)
+    try:
+        return FD.framedata[char].get(A(action_id)) or {}
+    except ValueError:
+        return {}
+
+
+@lru_cache(maxsize=None)
+def move_arrays(char, action_id):
+    """One game state as arrays: frame numbers, cumulative movement, hitboxes."""
+    rows = frames_of(char, action_id)
+    idx = sorted(rows)
+    if not idx:
+        return None
+    get = lambda key: np.array([rows[i][key] for i in idx], float)
+    hit = np.array([[rows[i][f"hitbox_{k}_status"] for k in range(1, 5)] for i in idx], bool)
+    box = lambda name: np.stack([get(f"hitbox_{k}_{name}") for k in range(1, 5)], 1)
+    boxes = [box("x"), box("y"), box("size"), hit]
+    if action_id in moves.STANDARD_GRABS and char != C.PEACH:
+        # The recorded grab boxes are a frame early (Peach's are right): push them back one.
+        for a in boxes:
+            a[1:] = a[:-1].copy()
+            a[0] = 0
+    return (np.array(idx), np.cumsum(get("locomotion_x")), np.cumsum(get("locomotion_y")),
+            *boxes)
+
+
+@lru_cache(maxsize=None)
+def chain_arrays(char, chain):
+    """Join the states of a chain: time offsets (from 1), movement, hitboxes."""
+    parts, t0, x0, y0 = [], 0, 0.0, 0.0
+    for entry in chain:
+        if isinstance(entry, tuple) and entry[0] == "wait":
+            t0 += entry[1]
+            continue
+        action_id, last = entry if isinstance(entry, tuple) else (entry, 10_000)
+        data = move_arrays(char, action_id)
+        if data is None:
+            continue
+        idx, lx, ly, hx, hy, r, hit = data
+        keep = idx <= last
+        idx, lx, ly, hx, hy, r, hit = (a[keep] for a in (idx, lx, ly, hx, hy, r, hit))
+        parts.append((t0 + idx - idx[0] + 1, x0 + lx, y0 + ly, hx, hy, r, hit))
+        t0 += idx[-1] - idx[0] + 1
+        x0, y0 = x0 + lx[-1], y0 + ly[-1]
+    if not parts:
+        return None
+    out = tuple(np.concatenate([p[i] for p in parts]) for i in range(7))
+    return out if out[6].any() else None
+
+
+_spare = []          # cleared canvases kept for reuse: allocating them was most of the work
+ROUND_WINDOW = 12    # up to this many frames ahead every circle is drawn truly round
+
+
+class Canvas:
+    """Earliest hit frame for every hitbox centre, one layer per hitbox radius."""
+
+    def __init__(self, window, cell):
+        self.window, self.cell = window, cell
+        self.xs, self.ys = axes(cell)
+        self.shape = (len(self.ys), len(self.xs))
+        self.max_r = int(round(18 / cell))
+        self.round = window <= ROUND_WINDOW
+        self.used, self.touched, self.times = set(), [], []
+        self.box = [self.shape[0], 0, self.shape[1], 0]      # rows and columns painted
+        self.layers = None
+        if self.round:
+            return
+        size = (self.max_r + 1) * self.shape[0] * self.shape[1]
+        try:
+            self.layers = _spare.pop()
+        except IndexError:
+            self.layers = None
+        if self.layers is None or self.layers.size != size:
+            self.layers = np.full(size, NEVER, np.uint16)
+
+    def add(self, x, y, r, t):
+        px = np.rint((x - X_MIN) / self.cell).astype(np.int64)
+        py = np.rint((y - Y_MIN) / self.cell).astype(np.int64)
+        pr = np.clip(np.rint(r / self.cell).astype(np.int64), 1, self.max_r)
+        h, w = self.shape
+        ok = (px >= 0) & (px < w) & (py >= 0) & (py < h)
+        flat = (pr[ok] * h + py[ok]) * w + px[ok]
+        if not flat.size:
+            return
+        self.touched.append(flat)
+        if self.round:
+            self.times.append(t[ok].astype(np.uint16))
+            return
+        np.minimum.at(self.layers, flat, t[ok].astype(np.uint16))
+        px, py, box = px[ok], py[ok], self.box
+        self.box = [min(box[0], int(py.min())), max(box[1], int(py.max()) + 1),
+                    min(box[2], int(px.min())), max(box[3], int(px.max()) + 1)]
+        self.used.update(np.flatnonzero(np.bincount(pr[ok], minlength=1)).tolist())
+
+    def grid(self):
+        """Grow each centre to its radius, largest first, a pixel at a time.
+
+        Only the painted part of the world is processed. The canvas is used up afterwards.
+        """
+        full = np.full(self.shape, NEVER, np.uint16)
+        if self.round:
+            if self.touched:
+                self._circles(full)
+            return full
+        top = max(self.used, default=0)
+        if top:
+            h, w = self.shape
+            y0, y1, x0, x1 = self.box
+            y0, y1 = max(y0 - top, 0), min(y1 + top, h)
+            x0, x1 = max(x0 - top, 0), min(x1 + top, w)
+            layers = self.layers.reshape((self.max_r + 1,) + self.shape)[:, y0:y1, x0:x1]
+            kernels = (cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3)),
+                       cv2.getStructuringElement(cv2.MORPH_CROSS, (3, 3)))
+            out = np.full((y1 - y0, x1 - x0), NEVER, np.uint16)
+            for r in range(top, 0, -1):
+                if r in self.used:
+                    np.minimum(out, layers[r], out=out)
+                out = cv2.erode(out, kernels[r % 2], borderType=cv2.BORDER_CONSTANT,
+                                borderValue=NEVER)
+            full[y0:y1, x0:x1] = out
+        for flat in self.touched:
+            self.layers[flat] = NEVER
+        _spare.append(self.layers)
+        self.layers = None
+        return full
+
+    def _circles(self, out):
+        """Paint a disc per hitbox, latest frame first so that earlier ones end up on top."""
+        flat, t = np.concatenate(self.touched), np.concatenate(self.times)
+        order = np.lexsort((t, flat))                       # each disc once, at its earliest
+        flat, t = flat[order], t[order]
+        first = np.ones(len(flat), bool)
+        first[1:] = flat[1:] != flat[:-1]
+        flat, t = flat[first], t[first]
+        order = np.argsort(t, kind="stable")[::-1]
+        r, y, x = np.unravel_index(flat[order], (self.max_r + 1,) + self.shape)
+        for x_, y_, r_, t_ in zip(x.tolist(), y.tolist(), r.tolist(), t[order].tolist()):
+            cv2.circle(out, (x_ * 16, y_ * 16), r_ * 16, t_, -1, cv2.LINE_8, 4)    # 1/16 pixel
+
+
+class Planner:
+    """Collects (start time, position, facing) for each kind of attack, then paints them."""
+
+    def __init__(self, player, stats, window, enabled, canvas):
+        self.p, self.s, self.window, self.on, self.canvas = player, stats, window, enabled, canvas
+        self.grab_canvas = None
+        self.stun = 0
+        self.edges = None                   # (left, right) of the surface underfoot
+        self.drops = set()                  # places already walked or slid off
+        self.off = frozenset()              # moves switched off
+        self.face = 1 if player.facing else -1
+        # Long windows are sampled more coarsely to keep up with the game.
+        self.sample = max(SAMPLE, window // 5)
+        self.snap = max(1.5, window / 12)          # start positions this close are merged
+        self.ground = {}                   # kind -> {(x, y, face): earliest start}
+        self.paths, self.air = [], {}      # kind -> {(x, y, vx, vy, face): (start, path, floor)}
+
+    # -- movement ------------------------------------------------------------
+
+    def fly(self, x, y, vx, vy, t0, drift, floor, fast_at=None, jump_at=None, floating=False):
+        """Positions from frame t0 to the end of the window, and the landing frame."""
+        s, W = self.s, self.window
+        path = np.full((W + 1, 2), (x, y), float)
+        landed = None
+        for t in range(t0 + 1, W + 1):
+            vx = max(-s.air_speed, min(s.air_speed, vx + drift * s.air_accel))
+            if floating:
+                vy = 0.0
+            elif jump_at == t:
+                vy = s.full_vy * s.dj_mult
+            elif fast_at is not None and t >= fast_at and vy <= 0:
+                vy = -s.fast_fall
+            else:
+                vy = max(vy - s.gravity, -(s.fast_fall if vy < -s.fall else s.fall))
+            x, y = x + vx, y + vy
+            if floor is not None and y <= floor and vy <= 0:
+                path[t:] = (x, floor)
+                landed = t
+                break
+            path[t] = (x, y)
+        return path, landed
+
+    # -- edges ---------------------------------------------------------------
+
+    def off_edge(self, x):
+        return self.edges is not None and not self.edges[0] <= x <= self.edges[1]
+
+    def below(self):
+        """What there is to land on under a platform: the main floor, at height 0."""
+        return -self.p.position.y if self.p.position.y > 1 else None
+
+    def fall_off(self, x, y, v, t, face):
+        """Walked or slid off: airborne at once, lag gone, double jump kept."""
+        key = (round(x / 4), t // 3, v > 0, face)
+        if t >= self.window or key in self.drops:
+            return
+        self.drops.add(key)
+        for drift in (-1, 0, 1):
+            self.airborne(x, y, v, 0.0, t, self.below(), self.s.max_jumps - 1, face, drift)
+
+    def slide(self, x, v, start, end):
+        """A slide with friction. (frame, x, speed) where it leaves the surface, or None."""
+        if self.edges is None:
+            return None
+        for t in range(start + 1, min(end, self.window) + 1):
+            friction = self.s.friction * (2 if abs(v) > self.s.walk else 1)
+            v = float(np.sign(v)) * max(abs(v) - friction, 0)
+            if v == 0:
+                return None
+            x += v
+            if self.off_edge(x):
+                return t, x, v
+        return None
+
+    def add_ground(self, kind, t, x, y, face):
+        if t >= self.window:
+            return
+        table = self.ground.setdefault(kind, {})
+        key = (round(x / self.snap), round(y / self.snap), face)
+        if key not in table or t < table[key][0]:
+            table[key] = (t, x, y, face)
+
+    def add_air(self, kind, path, times, face, floor):
+        table = self.air.setdefault(kind, {})
+        index = None
+        if self.window > ROUND_WINDOW:      # long windows: every other take-off looks the same
+            times = times[::2]
+        for t in times:
+            if t >= self.window:
+                break
+            x, y = path[t]
+            nx, ny = path[t + 1]
+            if floor is not None and y <= floor and ny <= y and t > 0:
+                break                        # landed (a jump leaving the floor is still rising)
+            key = (round(x / self.snap), round(y / self.snap), round((nx - x) * 2), round((ny - y) * 2), face)
+            if key not in table or t < table[key][0]:
+                if index is None:
+                    index = len(self.paths)
+                    self.paths.append(path)
+                table[key] = (t, index, face, floor)
+
+    def airborne(self, x, y, vx, vy, t0, floor, jumps, face, drift, act_from=None):
+        """Everything from an airborne state: aerials, double jump, fast fall, landing."""
+        act_from = t0 if act_from is None else act_from
+        W = self.window
+        variants = [{}]
+        if "doublejump" in self.on and jumps > 0:
+            variants += [{"jump_at": t} for t in range(act_from + 1, W, self.sample)]
+        if "fastfall" in self.on:
+            variants += [{"fast_at": t} for t in range(t0 + 1, W, self.sample)]
+        for extra in variants:
+            path, landed = self.fly(x, y, vx, vy, t0, drift, floor, **extra)
+            ground, own = floor, self.edges is not None and floor == 0.0
+            if own and landed is not None and self.off_edge(path[landed][0]):
+                ground, own = self.below(), False          # past the edge: keep falling
+                path, landed = self.fly(x, y, vx, vy, t0, drift, ground, **extra)
+            first = max(act_from, extra.get("jump_at", act_from))
+            self.add_air("air", path, range(first, landed or W), face, ground)
+            left = None
+            if own and landed is not None and landed > t0:         # the landing may slide off
+                lag = self.s.land if "landinglag" in self.on else 0
+                left = self.slide(path[landed][0], path[landed][0] - path[landed - 1][0],
+                                  landed, landed + lag)
+                if left:
+                    self.fall_off(left[1], path[landed][1], left[2], left[0], face)
+            if landed is not None and not left:
+                lag = self.s.land if "landinglag" in self.on else 0
+                for turn, f in ((0, face), (1, -face)):
+                    self.add_ground("stand", landed + lag + turn, *path[landed], f)
+        if "float" in self.on and self.p.character == C.PEACH:
+            path, _ = self.fly(x, y, vx, 0.0, t0, drift, None, floating=True)
+            self.add_air("float", path, range(act_from, W), face, None)
+
+    def hops(self):
+        """Upward speed of each kind of ground jump that is switched on."""
+        return [vy for option, vy in (("shorthop", self.s.hop_vy), ("fullhop", self.s.full_vy))
+                if option in self.on]
+
+    def jumps_from_ground(self, x, y, vx, t0, floor, face):
+        """Jumpsquat starting at frame t0, then a short or full hop."""
+        leave = t0 + self.s.squat
+        for drift in (-1, 0, 1):
+            for vy in self.hops():
+                if leave >= self.window:
+                    return
+                self.airborne(x, y, vx, vy + self.s.gravity, leave, floor,
+                              self.s.max_jumps - 1, face, drift)
+
+    def wavedash(self, x, y, t0, face, directions=(-1, -0.5, 0.5, 1)):
+        leave = t0 + self.s.squat + 1
+        free = leave + (LANDING_SPECIAL_LAG if "landinglag" in self.on else 0)
+        for direction in directions:
+            pos, v = x, AIRDODGE_X * direction
+            for t in range(leave, self.window):
+                friction = self.s.friction * (2 if abs(v) > self.s.walk else 1)
+                v = np.sign(v) * max(abs(v) - friction, 0)
+                pos += v
+                if self.off_edge(pos):
+                    self.fall_off(pos, y, v, t, face)
+                    break
+                if t >= free:
+                    for turn, f in ((0, face), (1, -face)):
+                        self.add_ground("stand", t + turn, pos, y, f)
+
+    def dash(self, x, y, t0, direction, floor=None):
+        turn = 0 if direction == self.face else 1
+        pos, v = x, self.s.dash
+        for t in range(t0 + turn, self.window):
+            if self.off_edge(pos):
+                self.fall_off(pos, y, v * direction, t, direction)
+                break
+            self.add_ground("dash", t, pos, y, direction)
+            if (t - t0) % self.sample == 2:
+                self.jumps_from_ground(pos, y, v * direction * 0.8, t,
+                                       y - self.p.position.y if floor is None else floor,
+                                       direction)
+            v = min(self.s.run, v + 0.1) if v < self.s.run else self.s.run
+            pos += v * direction
+
+    def on_ground(self, t0, shielding):
+        p, s = self.p, self.s
+        floor = 0.0
+        if shielding:
+            self.add_ground("shield", t0, 0, 0, self.face)
+            release = t0 + 15
+            for turn, f in ((0, self.face), (1, -self.face)):
+                self.add_ground("stand", release + turn, 0, 0, f)
+        else:
+            for drift in (-1, 0, 1):
+                x, v = 0.0, p.speed_ground_x_self
+                for t in range(self.window):
+                    if self.off_edge(x):
+                        self.fall_off(x, 0.0, v, t, self.face)
+                        break
+                    if t >= t0:
+                        for turn, f in ((0, self.face), (1, -self.face)):
+                            self.add_ground("stand", t + turn, x, 0, f)
+                    v = (max(-s.walk, min(s.walk, v + drift * WALK_ACCEL)) if drift
+                         else np.sign(v) * max(abs(v) - s.friction, 0))
+                    x += v
+            if p.action in (A.DASHING, A.RUNNING):
+                self.add_ground("dash", t0, 0, 0, self.face)
+            if "dash" in self.on:
+                for direction in (-1, 1):
+                    self.dash(0.0, 0.0, t0, direction,
+                              floor=None if self.edges is None else 0.0)
+        self.jumps_from_ground(0.0, 0.0, p.speed_ground_x_self, t0, floor, self.face)
+        if "wavedash" in self.on:
+            self.wavedash(0.0, 0.0, t0, self.face)
+        if "platformdrop" in self.on and p.position.y > 1:
+            for drift in (-1, 0, 1):
+                self.airborne(0.0, -1.0, p.speed_ground_x_self, -0.5, t0 + 1, -p.position.y,
+                              s.max_jumps - 1, self.face, drift, act_from=t0 + 2)
+
+    def after_ledge(self, t, x, y):
+        """Everything from standing on the stage once a ledge option has finished."""
+        for turn, f in ((0, self.face), (1, -self.face)):
+            self.add_ground("stand", t + turn, x, y, f)
+        if t >= self.window:
+            return
+        self.jumps_from_ground(x, y, 0.0, t, y, self.face)
+        if "wavedash" in self.on:
+            self.wavedash(x, y, t, self.face)
+        if "dash" in self.on:
+            for direction in (-1, 1):
+                self.dash(x, y, t, direction, floor=y)
+
+    def ledge_jump(self, leave):
+        """Airborne from just above the ledge. Stage ledges are at height 0."""
+        s, f = self.s, self.face
+        top = max(-self.p.position.y, 0.0)
+        for drift in (-1, 0, 1):
+            self.airborne(f * 1.0, top + 0.5, f * s.ledge_vx, s.ledge_vy, leave, top,
+                          s.max_jumps - 1, f, drift)
+
+    def ledgedash(self, t0):
+        """Let go, double jump, air dodge onto the stage."""
+        s, f = self.s, self.face
+        top = max(-self.p.position.y, 0.0)
+        height, vy, frames = -1.0, s.full_vy * s.dj_mult, 0
+        while height < top:
+            if vy <= 0:
+                return                     # the double jump alone does not clear the ledge
+            height, vy, frames = height + vy, vy - s.gravity, frames + 1
+        dodge = t0 + 1 + frames
+        self.wavedash(0.0, top, dodge - s.squat, f, directions=(0.5 * f, 1 * f))
+
+    def on_ledge(self, t0):
+        p, s, f = self.p, self.s, self.face
+        slow = p.percent >= 100
+        attack = chain_arrays(p.character, (256 if slow else 257,))
+        if attack is not None and self.allows((256,)):
+            self.paint_fixed(attack, [(t0, 0.0, 0.0, f)])
+            idx, lx, ly = attack[:3]
+            self.after_ledge(t0 + int(idx[-1]), f * lx[-1], ly[-1])
+        for action_id in ((254, 258) if slow else (255, 259)):      # get up, roll
+            data = move_arrays(p.character, action_id)
+            if data is not None:
+                idx, lx, ly = data[:3]
+                self.after_ledge(t0 + len(idx), f * lx[-1], ly[-1])
+        # Let go (fall 2 frames), ledge jump, or ledgedash.
+        for drift in (-1, 0, 1):
+            self.airborne(-f * 1.0, -1.0, 0.0, -0.5, t0 + 1, None, s.max_jumps - 1, f, drift)
+        self.ledge_jump(t0 + self.ledge_jump_time())
+        if "wavedash" in self.on and "doublejump" in self.on:
+            self.ledgedash(t0)
+
+    def ledge_jump_time(self):
+        return LEDGE_JUMP_TIME.get(self.p.character, (12, 18))[self.p.percent >= 100]
+
+    def finish_getup(self):
+        """Already getting up: what follows from where the animation ends."""
+        p = self.p
+        data = move_arrays(p.character, p.action.value)
+        if data is None:
+            return 0
+        idx, lx, ly = data[:3]
+        done = max(int(np.searchsorted(idx, p.action_frame, side="right")) - 1, 0)
+        wait = max(int(idx[-1]) - p.action_frame, 0)
+        self.after_ledge(wait, self.face * (lx[-1] - lx[done]), ly[-1] - ly[done])
+        return wait
+
+    # -- lasers --------------------------------------------------------------
+
+    def blaster_in_progress(self):
+        """For a blaster under way: (frames until free, frames until the next shot or None)."""
+        p = self.p
+        gun = laser_data.BLASTERS.get(p.character)
+        action = p.action.value
+        air = action in laser_data.AIR
+        states = laser_data.AIR if air else laser_data.GROUND
+        if gun is None or action not in states:
+            return None
+        start, loop, end = (len(frames_of(p.character, a)) for a in states)
+        fire = (gun.air_fire if air else gun.ground_fire) - start    # frame of the loop
+        now, part = p.action_frame, states.index(action)
+        if part == 0:
+            return start - now + loop + end, start - now + fire
+        if part == 1:                      # pressing again repeats the loop
+            return loop - now + end, fire - now if now < fire else loop - now + fire
+        return end - now, None
+
+    def blaster_shots(self, current):
+        """Shots that could still be fired: (frame, x, y, vx, vy, lifetime)."""
+        p = self.p
+        gun = laser_data.BLASTERS.get(p.character)
+        if gun is None or "specials" not in self.on or not self.allows((341,)):
+            return []
+        shots = []
+
+        def shot(t, x, y, face, muzzle):
+            shots.append((t, x + face * muzzle[0], y + muzzle[1], face * gun.speed, 0.0,
+                          gun.lifetime, laser_data.RADIUS, 0.0))
+
+        for t, x, y, face in self.ground.get("stand", {}).values():
+            if t + gun.ground_fire <= self.window:
+                shot(t + gun.ground_fire, x, y, face, gun.ground_muzzle)
+        for t, i, face, floor in self.air.get("air", {}).values():
+            fire = t + gun.air_fire
+            if fire <= self.window:
+                x, y = self.paths[i][fire]
+                if floor is None or y > floor:             # landing cancels it
+                    shot(fire, x, y, face, gun.air_muzzle)
+        if current is not None and current[1] is not None and 0 < current[1] <= self.window:
+            fire = current[1]
+            if p.on_ground:
+                shot(fire, 0.0, 0.0, self.face, gun.ground_muzzle)
+            else:
+                floor = None if p.off_stage or p.position.y < 0 else -p.position.y
+                path, landed = self.fly(0, 0, p.speed_air_x_self, p.speed_y_self, 0, 0, floor)
+                if landed is None or landed > fire:
+                    shot(fire, *path[fire], self.face, gun.air_muzzle)
+        return shots
+
+    def paint_shots(self, shots):
+        """Sweep projectiles forward.
+
+        shots: (frame fired or 0, x, y, vx, vy, frames of life, radius, vertical acceleration).
+        """
+        if not shots:
+            return
+        a = np.unique(np.round(np.array(shots, float), 2), axis=0)
+        t0, x, y, vx, vy, life, r, ay = (c[:, None] for c in a.T)
+        fastest = float(np.hypot(vx, vy).max())
+        spacing = max(1.0, float(r.min()) / 2)               # close enough to look solid
+        steps = int(np.clip(np.ceil(fastest / spacing), 1, 8))   # circles per frame of flight
+        tau = np.arange(self.window * steps + 1)[None, :] / steps
+        frames = np.clip(np.minimum(self.window - t0, life), 0, None)
+        t = np.maximum(np.ceil(t0 + tau - 1e-6), 1)
+        keep = (tau <= frames + 1e-6) & (t <= self.window)
+        px = x + vx * tau
+        py = y + vy * tau + ay * tau * (tau + 1) / 2
+        self.canvas.add(px[keep], py[keep], np.broadcast_to(r, keep.shape)[keep], t[keep])
+
+    def plan(self):
+        p, on = self.p, self.on
+        action = p.action.value
+        wait = max(p.hitlag_left, 0)
+        if action in DAMAGED:              # the game reuses this field elsewhere
+            wait += max(p.hitstun_frames_left, 0)
+        if "landinglag" in on:
+            lags = {42: self.s.land, 43: LANDING_SPECIAL_LAG,
+                    70: self.s.nair // 2, 71: self.s.fair // 2, 72: self.s.bair // 2,
+                    73: self.s.uair // 2, 74: self.s.dair // 2}     # assumes an L-cancel
+            if action in lags:
+                wait = max(wait, lags[action] - p.action_frame)
+        shine = (p.character in (C.FOX, C.FALCO) and action in SHINE)
+        ledge = action in LEDGE
+        if action == SHIELD_STUN and "shieldstun" in on:
+            wait += self.stun
+        if action in DEAD or action in HELD:
+            return self.window
+        if action in LEDGE_GETUPS:
+            return self.finish_getup() if "ledge" in on else self.window
+        if action in LEDGE_JUMPS:
+            left = max(self.ledge_jump_time() - p.action_frame, 0)
+            if "ledge" in on:
+                self.ledge_jump(left)
+            return left
+        if action == LEDGE[0]:             # cannot act until the catch is over
+            wait = max(wait, CATCH_FRAMES - p.action_frame)
+        blaster = self.blaster_in_progress()
+        if blaster is not None:
+            wait = max(wait, blaster[0])
+        rows = frames_of(p.character, action)
+        jumping = p.character in (C.JIGGLYPUFF, C.KIRBY) and action in MULTIJUMP
+        if rows and action != SHIELD_STUN and not jumping and not shine and not ledge and blaster is None and action not in (42, 43) and not 70 <= action <= 74:
+            now = p.action_frame
+            free = next((i for i in sorted(rows) if i > now and rows[i]["iasa"]), max(rows) + 1)
+            wait = max(wait, free - now - 1)
+
+        if action in SPECIAL_FALL:
+            return wait
+        if ledge:
+            if "ledge" in on:
+                self.on_ledge(wait)
+        elif action == A.KNEE_BEND.value:
+            left = max(self.s.squat - p.action_frame, 0)
+            for drift in (-1, 0, 1):
+                for vy in self.hops():
+                    self.airborne(0, 0, p.speed_ground_x_self, vy + self.s.gravity, left, 0.0,
+                                  self.s.max_jumps - 1, self.face, drift)
+        elif p.on_ground:
+            if "landinglag" in on and (action in (42, 43) or 70 <= action <= 74):
+                left = self.slide(0.0, p.speed_ground_x_self, 0, wait)
+                if left:                   # edge cancel: the rest of the lag never happens
+                    self.fall_off(left[1], 0.0, left[2], left[0], self.face)
+                    return left[0]
+            if shine:                      # shine can be jump-cancelled
+                self.jumps_from_ground(0, 0, 0, wait, 0.0, self.face)
+                return wait
+            shielding = "shield" in on and action in SHIELDING
+            self.on_ground(wait, shielding)
+        else:
+            floor = None if p.off_stage or p.position.y < 0 else -p.position.y
+            vy = p.speed_y_self
+            for drift in (-1, 0, 1):
+                self.airborne(0, 0, p.speed_air_x_self, vy, 0, floor, p.jumps_left, self.face,
+                              drift, act_from=wait)
+        return wait
+
+    # -- painting ------------------------------------------------------------
+
+    def paint_fixed(self, data, starts, canvas=None):
+        """Attacks whose movement comes from the animation. starts: [(t, x, y, face)]."""
+        offset, lx, ly, hx, hy, r, hit = data
+        if not starts:
+            return
+        t0, x0, y0, face = (np.array(v, float) for v in zip(*starts))
+        frame, box = np.nonzero(hit)
+        t = t0[:, None] + offset[frame]
+        ok = t <= self.window
+        x = x0[:, None] + face[:, None] * (lx[frame] + hx[frame, box])
+        y = y0[:, None] + ly[frame] + hy[frame, box]
+        (canvas or self.canvas).add(x[ok], y[ok], np.broadcast_to(r[frame, box], t.shape)[ok], t[ok])
+
+    def paint_aerial(self, data, starts, paths):
+        """Aerials keep the path's momentum and stop on landing."""
+        offset, _, _, hx, hy, r, hit = data
+        if not starts:
+            return
+        t0 = np.array([s[0] for s in starts])
+        path = np.array([s[1] for s in starts])
+        face = np.array([s[2] for s in starts], float)
+        floor = np.array([-1e9 if s[3] is None else s[3] for s in starts])
+        t = t0[:, None] + offset                               # (starts, frames)
+        tc = np.minimum(t, self.window).astype(int)
+        x, y = paths[path[:, None], tc, 0], paths[path[:, None], tc, 1]
+        alive = (t <= self.window) & ~np.logical_or.accumulate(y <= floor[:, None], axis=1)
+        frame, box = np.nonzero(hit)
+        ok = alive[:, frame]
+        self.canvas.add((x[:, frame] + face[:, None] * hx[frame, box])[ok],
+                        (y[:, frame] + hy[frame, box])[ok],
+                        np.broadcast_to(r[frame, box], ok.shape)[ok], t[:, frame][ok])
+
+    def allows(self, chain):
+        return moves.move_key(self.p.character, chain) not in self.off
+
+    def target(self, chain):
+        """Which canvas a move belongs on: grabs can be kept apart from strikes."""
+        if self.grab_canvas is not None and moves.is_grab(self.p.character, chain):
+            return self.grab_canvas
+        return self.canvas
+
+    def paint(self):
+        char = self.p.character
+        specials = moves.SPECIALS[char] if "specials" in self.on else {}
+        ground = moves.GROUND + moves.EXTRA_GROUND.get(char, [])
+        kinds = {
+            "stand": ground + specials.get("ground", []),
+            "dash": moves.DASH + moves.EXTRA_DASH.get(char, []) + specials.get("ground", []),
+            "shield": moves.OUT_OF_SHIELD + specials.get("up", []),
+        }
+        for kind, table in self.ground.items():
+            for chain in kinds[kind]:
+                data = chain_arrays(char, tuple(chain)) if self.allows(chain) else None
+                if data is not None:
+                    self.paint_fixed(data, list(table.values()), self.target(chain))
+        if not self.paths:
+            return
+        paths = np.array(self.paths)
+        for kind, table in self.air.items():
+            starts = list(table.values())
+            ids = moves.FLOAT_AERIALS if kind == "float" else moves.aerials(char)
+            for action_id in ids:
+                data = chain_arrays(char, (action_id,)) if self.allows((action_id,)) else None
+                if data is not None:
+                    self.paint_aerial(data, starts, paths)
+            if kind == "air":
+                fixed = [(t, *paths[i][t], f) for t, i, f, _ in starts]
+                for chain in specials.get("air", []):
+                    data = chain_arrays(char, tuple(chain)) if self.allows(chain) else None
+                    if data is not None:
+                        self.paint_fixed(data, fixed, self.target(chain))
+
+
+def compute(p, window, stats=None, enabled=ALL, cell=CELL, split_grabs=False, off=frozenset(),
+            projectiles=(), edges=None, stun=0):
+    """Earliest frame (1..window) each cell can be hit, NEVER if it cannot. Row 0 is the bottom.
+
+    Cells are relative to the character's position.
+    projectiles: this character's, already in flight:
+    (dx, dy, vx, vy, frames of life, radius, vertical acceleration).
+    edges: (left, right) of the surface underfoot, relative to the character.
+    stun: frames of shieldstun still to run, after any hitlag.
+    With split_grabs, returns (strikes, grabs) as two grids instead of one.
+    """
+    stats = stats or stats_module.FALLBACK[p.character]
+    canvas = Canvas(window, cell)
+    planner = Planner(p, stats, window, frozenset(enabled), canvas)
+    planner.off = frozenset(off)
+    planner.stun = stun
+    planner.edges = edges if p.on_ground else None
+    if split_grabs:
+        planner.grab_canvas = Canvas(window, cell)
+
+    # The move already in progress.
+    action = p.action.value
+    data = move_arrays(p.character, action)
+    if data is not None and data[6].any() and planner.allows((action,)):
+        idx, lx, ly = data[0], data[1], data[2]
+        left = idx > p.action_frame
+        if left.any():
+            done = np.searchsorted(idx, p.action_frame, side="right") - 1
+            x0, y0 = (lx[done], ly[done]) if done >= 0 else (0.0, 0.0)
+            rest = (idx[left] - p.action_frame, lx[left] - x0, ly[left] - y0,
+                    *(a[left] for a in data[3:]))
+            if action in moves.aerials(p.character):
+                floor = None if p.off_stage or p.position.y < 0 else -p.position.y
+                path, _ = planner.fly(0, 0, p.speed_air_x_self, p.speed_y_self, 0, 0, floor)
+                planner.paint_aerial(rest, [(0, 0, planner.face, floor)], path[None])
+            else:
+                planner.paint_fixed(rest, [(0, 0.0, 0.0, planner.face)],
+                                    planner.target((action,)))
+
+    planner.plan()
+    planner.paint()
+    shots = planner.blaster_shots(planner.blaster_in_progress())
+    if "projectile" not in planner.off:
+        shots += [(0, *shot) for shot in projectiles]
+    planner.paint_shots(shots)
+    if split_grabs:
+        return canvas.grid(), planner.grab_canvas.grid()
+    return canvas.grid()
