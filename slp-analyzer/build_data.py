@@ -1,6 +1,6 @@
 """Rebuild data.json (move names and hitboxes). Only needed if you change the move tables.
 
-    python build_data.py PATH_TO_MeleeHeatMap      (branch v33; needs melee==0.49.0)
+    python build_data.py ..          (the overlay's folder; needs melee==0.49.0)
 """
 import json
 import sys

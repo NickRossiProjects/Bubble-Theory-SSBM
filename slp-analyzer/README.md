@@ -76,7 +76,7 @@ other two gave a small but consistent improvement.
 - Fox and Falco get the shine chart. Characters whose specials lack hitbox data miss those moves.
 - Reaction times include controller, display and online delay.
 
-Hitboxes and move names come from [MeleeHeatMap](https://github.com/NickRossiProjects/MeleeHeatMap)
+Hitboxes and move names come from [Bubble Theory](https://github.com/NickRossiProjects/Bubble-Theory-SSBM)
 (branch v33) and libmelee; `build_data.py` rebuilds `data.json` from them.
 Results are cached in `%USERPROFILE%\.bubble-theory\analyzer\cache`, which is safe to delete. Your saved
 profiles are `ranges.json` and the `players` folder in `.bubble-theory`.

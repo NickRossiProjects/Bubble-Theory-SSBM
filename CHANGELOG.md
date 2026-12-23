@@ -1,6 +1,6 @@
 # Changelog
 
-Versions are v33 (the MeleeHeatMap branch this is based on) followed by the revision number.
+Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
 - **v33.12** Settings and profiles now live in `.bubble-theory`. Profiles saved under the old name are still found.
 - **v33.11** Renamed to Bubble Theory (was melee-reach). Saved data stays where it was.
