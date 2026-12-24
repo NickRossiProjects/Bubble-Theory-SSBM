@@ -1,5 +1,5 @@
 # Builds the two standalone Windows programs. A push to the "standalone" branch only tests the build;
-# pushing a version tag such as v33.26 also publishes both as a release.
+# a version tag such as v33.26, pushed or made with a new release on GitHub, also publishes both.
 name: Standalone programs
 on:
   push:
@@ -103,4 +103,10 @@ jobs:
             cat files/*-sha256.txt
             echo '```'
           } > notes.md
-          gh release create "$TAG" files/*.zip --verify-tag --prerelease --title "Bubble Theory $TAG" --notes-file notes.md
+          # Making the release on GitHub's website creates the tag, so it may be there already.
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file notes.md
+          else
+            gh release create "$TAG" --verify-tag --prerelease --title "Bubble Theory $TAG" --notes-file notes.md
+          fi
+          gh release upload "$TAG" files/*.zip --clobber
