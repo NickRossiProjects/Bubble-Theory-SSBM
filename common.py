@@ -6,7 +6,7 @@ import bubble
 import moves
 import reach
 
-VERSION = "33.46"                     # see CHANGELOG.md
+VERSION = "33.47"                     # see CHANGELOG.md
 
 # The earliest frames in --contrast high when several characters are on screen.
 EARLY_COLOURS = {1: (255, 70, 200), 2: (40, 225, 240), 3: (255, 125, 20), 4: (190, 245, 50)}

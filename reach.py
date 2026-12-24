@@ -79,6 +79,32 @@ def move_arrays(char, action_id):
             *boxes)
 
 
+# Fire Fox and Fire Bird fly wherever they are aimed, and the body turns with them. Measured in the game: the speed on
+# each frame, the point the body turns about, and the hitbox from there: (along the flight, to its left, radius).
+# Fox's was measured along the ground, at 46 degrees and straight up. Falco's only straight up, so his point is Fox's.
+FLIGHT_STATES = (355, 356)
+FLIGHT = {C.FOX: ((3.8,) * 4 + tuple(3.7 - .1 * k for k in range(26)), (.035, 7.945), (3.775, -2.635, 3.9997)),
+          C.FALCO: ((4.2,) * 3 + tuple(4.03 - .17 * k for k in range(19)), (.035, 7.945), (4.385, -1.325, 3.9997))}
+
+
+def flight(p):
+    """The rest of a Fire Fox or Fire Bird in the direction it is really going, like move_arrays, or None."""
+    if p.character not in FLIGHT or p.action.value not in FLIGHT_STATES:
+        return None
+    along = np.array([1.0, 0.0])
+    if p.action.value == 356:
+        along = np.array([p.speed_air_x_self * (1 if p.facing else -1), p.speed_y_self], float)
+        if np.hypot(*along) < .5:
+            return None
+        along /= np.hypot(*along)
+    speeds, (px, py), (a, b, r) = FLIGHT[p.character]
+    far, n = np.cumsum(speeds), len(speeds)
+    x, y = px + a * along[0] - b * along[1], py + a * along[1] + b * along[0]
+    only = lambda v: np.tile([v, 0.0, 0.0, 0.0], (n, 1))
+    return (np.arange(1, n + 1), far * along[0], far * along[1], only(x), only(y), only(r),
+            np.tile([True, False, False, False], (n, 1)))
+
+
 @lru_cache(maxsize=None)
 def chain_arrays(char, chain):
     """Join the states of a chain: time offsets (from 1), movement, hitboxes."""
@@ -761,7 +787,7 @@ def compute(p, window, stats=None, enabled=ALL, cell=CELL, split_grabs=False, of
 
     # The move already in progress.
     action = p.action.value
-    data = move_arrays(p.character, action)
+    data = flight(p) or move_arrays(p.character, action)
     if data is not None and data[6].any() and planner.allows((action,)):
         idx, lx, ly = data[0], data[1], data[2]
         left = idx > max(p.action_frame, spent_until(data, spent))

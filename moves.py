@@ -88,7 +88,7 @@ SPECIALS = {
         "up": [[381]],
     },
     C.KIRBY: {
-        "ground": [[353, 354]],
+        "ground": [[353, 354], [383]],
         "air": [[371, 372], [("wait", 1), 390], [("wait", 29), 397]],
         "up": [],
     },
@@ -192,7 +192,7 @@ _SPECIAL_KEYS = {
     C.MARIO: {"sideb": (345, 346), "upb": (347, 348), "downb": (349, 350)},
     C.DK: {"neutralb": (372, 373, 377, 378), "sideb": (379, 380), "upb": (381, 382),
            "downb": (383, 384)},
-    C.KIRBY: {"neutralb": (353, 354, 371, 372), "upb": (390,), "downb": (397,)},
+    C.KIRBY: {"neutralb": (353, 354, 371, 372), "sideb": (383,), "upb": (390,), "downb": (397,)},
     C.BOWSER: {"sideb": (347, 353), "upb": (359, 360), "downb": (362, 363)},
     C.LINK: {"upb": (356, 357)},
     C.YLINK: {"upb": (356, 357)},
@@ -238,6 +238,7 @@ _UNDER_WAY = {187: "ledgeattack", 195: "ledgeattack",
               70: "nair", 71: "fair", 72: "bair", 73: "uair", 74: "dair"}
 _SWORD_DANCE = {**dict.fromkeys((352, 355, 357, 360, 361, 362, 363, 364, 365, 366), "sideb"), 344: "neutralb"}
 _CHARACTER_UNDER_WAY = {
+    C.FOX: {355: "upb"}, C.FALCO: {355: "upb"},           # flying along the ground
     C.MARTH: _SWORD_DANCE, C.ROY: _SWORD_DANCE,
     C.SHEIK: {354: "sideb", 359: "upb"},
     C.JIGGLYPUFF: {350: "neutralb", 358: "neutralb", 367: "upb", 368: "upb"},

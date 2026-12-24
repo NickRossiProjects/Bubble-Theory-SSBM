@@ -115,6 +115,8 @@ class Learner:
                 self.finish(old, action)
                 old = None
             wanted = action >= FIRST_STATE and action not in NOT_ATTACKS and isinstance(p.action, melee.Action)
+            if p.character in reach.FLIGHT and action in reach.FLIGHT_STATES:
+                wanted = False                         # worked out from its direction instead
             if not wanted:
                 self.using.pop(key, None)
             else:

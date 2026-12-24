@@ -4,7 +4,7 @@ Frames, sizes and damage are published (SmashWiki, FightCore). How far each move
 replays, and matches the recorded data exactly for the characters that have both. Where a hitbox sits:
 
   measured   read from the game itself with learn.py: the dash attacks of Bowser, Donkey Kong, Jigglypuff, Luigi and
-             Roy, and Roy's down air
+             Roy, Roy's down air, and Kirby's Hammer on the ground
   exact      placed relative to the character, or shared with a twin whose recorded moves match
 
 The overlay also learns any other move it has no hitboxes for once it has seen it (see learn.py).
@@ -12,6 +12,7 @@ The overlay also learns any other move it has no hitboxes for once it has seen i
 from melee import Action, Character as C
 
 DASH_ATTACK, DAIR = 50, 69
+HAMMER = 383                   # Kirby's side special on the ground
 ESTIMATED = set()              # (character, state) of anything that is only an estimate. None are left.
 
 # The last published frame that a missing or estimated move can hit on, so that one cut short is not taken for whole.
@@ -100,6 +101,15 @@ _ROY_DASH = {
     14: ((9.591, 3.198, 3.906), (8.726, 5.267, 3.906), (4.915, 8.753, 2.3436), (5.338, 1.141, 2.7342),),
     15: ((14.136, 5.832, 3.906), (9.783, 6.68, 3.906), (5.789, 7.663, 2.3436), (18.461, 3.018, 2.7342),),
 }
+_HAMMER = {
+    22: ((-1.146, 4.965, 2.3436), (-4.537, 4.89, 2.3436), (-8.775, 4.795, 3.3201),),
+    23: ((2.78, 4.731, 2.3436), (4.341, 3.899, 2.3436), (6.293, 2.859, 3.3201),),
+    24: ((5.37, 4.365, 2.3436), (9.978, 4.091, 2.3436), (15.738, 3.749, 3.3201),),
+    25: ((4.651, 4.66, 2.3436), (8.997, 4.098, 2.3436), (14.429, 3.394, 3.3201),),
+    26: ((0.523, 4.818, 2.3436), (1.185, 5.793, 2.3436), (2.013, 7.011, 3.3201),),
+    27: ((1.596, 3.775, 2.3436), (-0.595, 6.581, 2.3436), (-3.335, 10.088, 3.3201),),
+    28: ((1.934, 3.594, 2.3436), (-0.904, 7.053, 2.3436), (-4.452, 11.378, 3.3201),),
+}
 _ROY_DAIR = {
     7: ((11.465, -1.14, 3.5154), (5.925, 0.908, 4.2966), (2.866, 3.997, 3.1248), (2.499, 9.9, 2.3436),),
     8: ((-1.97, -6.116, 3.5154), (-1.542, -0.226, 4.2966), (0.062, 3.797, 3.1248), (2.576, 9.547, 2.3436),),
@@ -150,6 +160,7 @@ def install(data):
         (C.JIGGLYPUFF, dash): rows(_PUFF, _PUFF_DASH, 39),
         (C.LUIGI, dash): rows(_LUIGI, _LUIGI_DASH, 59),
         (C.BOWSER, dash): rows(_BOWSER, _BOWSER_DASH, 56),
+        (C.KIRBY, Action(HAMMER)): rows((0.0,) * 59, _HAMMER, 60),
         (C.DK, dash): rows(_DK, _DK_DASH, 55),
         (C.ROY, dash): rows(_ROY, _ROY_DASH, 40),
         (C.YOSHI, dash): rows(_YOSHI, {f: ((9.316, 5.988, 5.0778), (.996, 5.988, 4.6872)) for f in range(10, 24)}, 42),

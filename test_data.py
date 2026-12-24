@@ -278,6 +278,35 @@ def test_overlay_learns_as_it_runs(table, monkeypatch):
     assert active(C.DK, 50) == list(range(9, 21)) and s.args.hitbox_note.startswith("1 learned")
 
 
+def test_kirbys_hammer_is_counted():
+    assert active(C.KIRBY, 383) == list(range(22, 29)) and moves.move_key(C.KIRBY, [383]) == "sideb"
+    only = frozenset(set(moves.MOVE_KEYS) - {"sideb"})
+    with_it = reach.compute(player(C.KIRBY), 25, enabled={"specials"}, off=only)
+    assert reached(with_it, 15.7, 3.7, 25) == 24
+    assert not (reach.compute(player(C.KIRBY), 25, enabled={"specials"}, off=only | {"sideb"}) <= 25).any()
+
+
+@pytest.mark.parametrize("char, action, speed, travel, hitbox", [            # measured in the real game
+    (C.FOX, 355, (0, 0), (49.2, 0.0), (3.8, 5.3)), (C.FOX, 356, (2.639, 2.735), (35.0, 36.3), (4.5, 8.9)),
+    (C.FOX, 356, (0, 3.8), (0.0, 50.0), (2.7, 11.7)), (C.FALCO, 356, (0, 4.2), (0.0, 47.5), (1.4, 12.3))])
+@pytest.mark.parametrize("face", [1, -1])
+def test_fire_fox_goes_where_it_is_aimed(char, action, speed, travel, hitbox, face):
+    """It used to be drawn going straight up, whatever its direction."""
+    p = player(char, action, action == 355, facing=face > 0, speed_air_x_self=face * speed[0], speed_y_self=speed[1])
+    _, x, y, hx, hy, r, on = reach.flight(p)
+    if speed != (0, 3.8):
+        assert (x[15] - x[0], y[15] - y[0]) == pytest.approx(travel, abs=1)
+    assert (hx[0][0], hy[0][0]) == pytest.approx(hitbox, abs=.35) and on.sum() == len(x)
+    grid = reach.compute(p, 8)                                               # and that is what is drawn
+    assert reached(grid, face * (x[8] - x[0] + hx[0][0]), y[8] - y[0] + hy[0][0], 8) in (7, 8)          # its edge gets there first
+
+
+def test_flights_are_not_learned_as_one_fixed_move():
+    learner = learn.Learner()
+    use(learner, C.FOX, 355, hits=range(1, 30), check=True)
+    assert not learner.known and not learner.checked and reach.flight(player(C.MARTH, 356)) is None
+
+
 def test_every_character_has_every_normal():
     missing = {(c, i) for c in overlay.stats.CHARACTERS for i in (50, 53, 56, 57, 60, 63, 64, 65, 66, 67, 68, 69)
                if reach.move_arrays(c, i) is None}
