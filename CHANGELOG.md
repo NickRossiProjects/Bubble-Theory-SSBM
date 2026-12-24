@@ -2,6 +2,7 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.27** Bubblegum icon for the standalone program.
 - **v33.26** Standalone Windows program. The overlay waits for Dolphin and a game instead of closing.
 - **v33.25** Menu choices in the settings are capitalized.
 - **v33.24** The Moves list starts open.

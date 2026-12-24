@@ -1,5 +1,6 @@
 # Changelog
 
+- **1.10** Bubblegum icon for the standalone program.
 - **1.9** A window for choosing replays and the player, and a standalone Windows program. A handful of games no longer
   stops the report.
 - **1.8** Everything is saved in `.bubble-theory`. Profiles and read replays from the old folder are carried over.
