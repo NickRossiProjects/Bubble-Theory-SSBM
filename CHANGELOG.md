@@ -2,6 +2,7 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.42** A paler pink icon.
 - **v33.41** The heatmap has a Reach menu: Show All, Show Overlap Only, or Show Exclusion Only (where one can hit and the
   other cannot).
 - **v33.40** Reach Overlap is now a tick box under Heatmap, so it can be used together with the bubble.

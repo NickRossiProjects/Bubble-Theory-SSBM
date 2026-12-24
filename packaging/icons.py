@@ -12,13 +12,13 @@ INK = "#4a1236"
 SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
 
 DEFS = """<defs>
-<radialGradient id="gum" cx=".36" cy=".3" r=".78"><stop offset="0" stop-color="#ffc4e4"/><stop offset=".5" stop-color="#ff86c6"/>
-<stop offset="1" stop-color="#f0479f"/></radialGradient>
+<radialGradient id="gum" cx=".36" cy=".3" r=".78"><stop offset="0" stop-color="#ffd9ed"/><stop offset=".5" stop-color="#ffa6d5"/>
+<stop offset="1" stop-color="#f573b7"/></radialGradient>
 </defs>"""
 
 SHINE = """<path d="M118 178 C130 128 160 98 206 84" fill="none" stroke="#fff" stroke-width="{0}" stroke-linecap="round"/>
 <circle cx="113" cy="226" r="{1}" fill="#fff"/>"""
-SHADE = '<path d="M392 236 C388 300 344 350 280 364" fill="none" stroke="#d12f88" stroke-width="17" stroke-linecap="round" opacity=".55"/>'
+SHADE = '<path d="M392 236 C388 300 344 350 280 364" fill="none" stroke="#dc569f" stroke-width="17" stroke-linecap="round" opacity=".55"/>'
 
 
 def bars(small):
