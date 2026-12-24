@@ -866,7 +866,8 @@ def test_menu_choices_are_capitalized_and_still_set_the_option():
     w = panel.make_panel(args, lambda: None)
     find = lambda name: w.findChild(QtWidgets.QComboBox, name)
     assert find("contrast").currentText() == "Bands" and find("cover").currentText() == "Screen"
-    for name, choices in (("contrast", ("normal", "high", "bands")), ("show", ("fill", "outline", "both")),
+    for name, choices in (("contrast", ("normal", "high", "bands")), ("region", ("all", "overlap", "exclusion")),
+                          ("show", ("fill", "outline", "both")),
                           ("cover", ("game", "window", "screen")), ("display", ("heatmap", "bubble", "both")),
                           ("bubble", ("habits", "answers", "style", "time")), ("attacks", ("both", "hitboxes", "grabs"))):
         box = find(name)
@@ -895,7 +896,7 @@ def test_overlap_is_where_both_can_hit():
 def overlapping(gap, *options):
     fox, falco = melee.Character.FOX, melee.Character.FALCO
     s = overlay.Source(fake(0x02, ((1, fox, 0.0), (2, falco, float(gap)))), overlay.parse(
-        ["--delay", "0", "--overlap", "--window", "12", *options]))
+        ["--delay", "0", "--region", "overlap", "--window", "12", *options]))
     return s, s.next()
 
 
@@ -919,20 +920,46 @@ def test_overlap_follows_when_only_the_second_player_moves():
     assert np.count_nonzero(after[0][1][..., 3]) < np.count_nonzero(before[0][1][..., 3])
 
 
-def test_overlap_is_a_tick_box_and_goes_with_the_bubble():
+def test_exclusion_is_where_only_one_can_hit():
+    never = reach.NEVER
+    a, b = np.full((40, 60), never, np.uint16), np.full((40, 60), never, np.uint16)
+    a[10:20, 20:40], b[10:20, 20:40] = 3, 9
+    reaches = [(1, 0.0, 0.0, a), (2, 10.0, 0.0, b)]
+    mine, theirs = (common.contested(reaches, k, 10, 1.0) for k in (0, 1))
+    assert np.argwhere(mine).min(0).tolist() == [10, 30] and np.argwhere(mine).max(0).tolist() == [19, 49]
+    assert (mine & (a <= 10)).sum() == (theirs & (b <= 10)).sum() == 100        # the same shared patch, from each side
+    assert not common.contested(reaches, 0, 8, 1.0).any()                       # the other needs 9 frames
+    assert not common.contested([(1, 0.0, 0.0, a), (1, 0.0, 0.0, b)], 0, 10, 1.0).any()       # Ice Climbers
+
+
+def test_all_is_overlap_and_exclusion_together():
+    """Nothing is lost or counted twice: what each can hit is the shared part plus their own."""
+    drawn = lambda layer: np.count_nonzero(layer[1][..., 3])
+    area = {}
+    for region in ("all", "overlap", "exclusion"):
+        s, (_, layers) = overlapping(30, "--region", region, "--show", "fill", "--no-grab-colour", "--outline-cell", "3")
+        area[region] = [drawn(l) for l in layers]
+        assert s.overlapping is (None if region == "all" else True)
+    for whole, own in zip(area["all"], area["exclusion"]):
+        assert 0 < own < whole and abs(whole - own - area["overlap"][0]) < .03 * whole
+    far, (_, layers) = overlapping(200, "--region", "exclusion")
+    assert all(image.size for _, image, *_ in layers)                           # too far apart: all of it is their own
+
+
+def test_region_choice_goes_with_the_bubble():
     from PySide6 import QtWidgets
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     s, (_, layers) = overlapping(30, "--display", "both", "--bubble", "time")
     assert s.overlapping and s.one.bubble and sum(bool(image.size) for _, image, *_ in layers) == 1
     box = panel.make_panel(s.args, lambda: None)
-    tick = box.findChild(QtWidgets.QCheckBox, "overlap")
-    assert tick.isChecked() and tick.text() == "Show only Reach Overlap" and tick.parent().objectName() == "heatmap_group"
-    tick.setChecked(False)
+    pick = box.findChild(QtWidgets.QComboBox, "region")
+    assert pick.currentText() == "Show Overlap Only" and pick.parent().objectName() == "heatmap_group"
+    pick.setCurrentIndex(0)
     _, layers = s.next()
     assert s.overlapping is None and all(image.size for _, image, *_ in layers)          # both heatmaps are back
-    tick.setChecked(True)
-    s.next()
-    assert s.overlapping
+    pick.setCurrentIndex(2)
+    _, layers = s.next()
+    assert s.overlapping and all(image.size for _, image, *_ in layers)
     s.args.display = "bubble"
     s.next()
     assert not s.overlapping and app

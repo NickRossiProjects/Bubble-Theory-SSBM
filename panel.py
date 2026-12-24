@@ -169,12 +169,10 @@ def make_panel(args, on_close):
 
     port_ticks("ports", "port", heat)
 
-    only = QtWidgets.QCheckBox("Show only Reach Overlap")
-    only.setObjectName("overlap")
-    only.setToolTip("Only the area that both characters can hit within the frames ahead")
-    only.setChecked(args.overlap)
-    only.toggled.connect(lambda v: setattr(args, "overlap", v))
-    heat.addRow(only)
+    choice("Reach", "region", (("Show All", "all"), ("Show Overlap Only", "overlap"),
+                               ("Show Exclusion Only", "exclusion")), heat)
+    content.findChild(QtWidgets.QComboBox, "region").setToolTip(
+        "Overlap: where both characters can hit. Exclusion: where one can and the other cannot.")
 
     choice("Contrast", "contrast", (("Normal", "normal"), ("High", "high"), ("Bands", "bands")), heat)
 
