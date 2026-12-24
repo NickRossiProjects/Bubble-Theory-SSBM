@@ -7,6 +7,7 @@ import numpy as np
 
 from events import AIMED, BAND, DECISIONS, PUNISH
 import deciding
+import outcomes
 from habits import MID, decisions, responses, words
 from reaction import LAGS, estimate
 from ranges import VERSION
@@ -246,8 +247,8 @@ def when_section(games, findings):
     say = lambda f: "no real change" if .9 < f < 1.1 else f"{abs(f - 1) * 100:.0f}% {'more' if f > 1 else 'less'} likely"
     rows = [[f"They are {w}", int(n), say(f)] for w, n, f in zip(deciding.DOING, m["seen_what"], m["what"]) if n >= 200]
     rows += [[f"The gap is {g}", "", say(f)] for g, f in zip(deciding.GAP, m["gap"])]
-    return out + ("<h3>What makes you decide sooner</h3><p>Compared with your average at the same distance. These shift "
-                  "the rings in the overlay; distance matters far more than any of them.</p>"
+    return out + ("<h3>What makes you decide sooner</h3><p>Compared with your average at the same distance. "
+                  "Distance matters far more than any of them.</p>"
                   + table(["Situation", "Frames seen", "Chance you pick at any moment"], rows))
 
 
@@ -409,6 +410,44 @@ def execution(games, char, findings):
                    "opponent within 70 units. The game cannot tell a wasted frame from a deliberate pause.</p>"
                    + table(["Situation", "Times", "None", "1–3", "4–9", "10+", "Average (under 30)"], rows))
     return "".join(out)
+
+
+def works_section(games, char, findings):
+    m = outcomes.model(games)
+    if m is None:
+        return "<p>Not enough attacks in neutral yet.</p>"
+    out = ("<p>Every attack you started in neutral, by how far away the opponent was at that moment. “Punished” means "
+           "it missed or was shielded, and you were then hit or grabbed. These distances are the rings of the overlay's "
+           "“Where Attacks Work” bubble. They show how your attacks have gone, not what the right play is.</p>")
+    tiles = []
+    for key, label in (("pays", "Attacks pay off inside"), ("even", "They cost you beyond")):
+        if key in m["rings"]:
+            at, lo, hi = m["rings"][key]
+            tiles.append(tile(label, f"{at:.0f} units", f"range {lo:.0f}–{hi:.0f}"))
+    out += f'<div class="tiles">{"".join(tiles)}</div>' if tiles else ""
+    if "even" in m["rings"]:
+        at, lo, hi = m["rings"]["even"]
+        findings.append(f"<b>Attacks you start from beyond about {at:.0f} units cost you</b> (range {lo:.0f}–{hi:.0f}): "
+                        "from there you are punished more often than you hit.")
+    rows = []
+    for k, (n, hit, lost) in enumerate(m["total"]):
+        if n >= MIN_N:
+            best = ", ".join(f"{move_name(char, key)} {pc(h)}" for key, h, _, _ in m["moves"][k][:2]) or "–"
+            rows.append([f"{k * BAND}–{(k + 1) * BAND} units", int(n), cell(hit, n), cell(lost, n), f"<td class=n>{best}</td>"])
+    return out + table(["Distance", "Attacks", "Hit", "Punished", "What works best there (hits)"], rows)
+
+
+def answer_section(games, e):
+    a = outcomes.answers(games, e["first"] if e.get("ok") else None)
+    if a is None:
+        return ""
+    won = lambda v: "too few" if v is None else pc(v)
+    return ("<h3>Reaction or read?</h3><p>When they attack nearby while you are free, and you attack back within 45 frames: "
+            f"how soon yours starts. Under {a['limit']} frames is too soon to be a reaction, so it was a read or already "
+            "decided. Later ones had time to be a reaction, but need not be one.</p>"
+            '<div class="tiles">' + tile("Too soon to be a reaction", pc(a["early"]), f"of {a['n']:,} times you attacked back")
+            + tile("Those hit", won(a["early_won"]), "within 30 frames")
+            + tile("The later ones hit", won(a["late_won"]), "within 30 frames") + "</div>")
 
 
 def reaction(games, findings):
@@ -582,7 +621,9 @@ def build(games, all_games, code, char, vs=None, other=None):
     findings = []
     name = char_name(char)
     react, e = reaction(all_games, findings)
+    react += answer_section(all_games, e)
     habit = habit_section(games, name, findings)
+    works = works_section(games, char, findings)
     when = when_section(games, findings)
     space = spacing(games, char, findings)
     execute = execution(games, char, findings)
@@ -602,6 +643,7 @@ content="width=device-width,initial-scale=1"><title>{esc(title)}</title><style>{
 <h1>{esc(title)}</h1><p class="sub">{len(games):,} singles games{' vs ' + esc(vs) if vs else ''}, {dates[0]} to
 {dates[-1]}, {sum(g['minutes'] for g in games) / 60:.1f} hours of play. Most common opponents: {esc(who)}.</p>{whose}
 <section><h2>What stands out</h2><ul>{"".join(f"<li>{f}</li>" for f in findings) or "<li>Nothing clear yet.</li>"}</ul></section>
+<section><h2>Where your attacks work</h2>{works}</section>
 <section><h2>Decisions by spacing</h2>{habit}</section>
 <section><h2>When you decide</h2>{when}</section>
 <section><h2>Reaction window</h2>{pooled}{react}</section>

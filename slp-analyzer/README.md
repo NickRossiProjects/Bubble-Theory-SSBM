@@ -67,6 +67,16 @@ games 400 times. `test_analyzer.py` checks this on simulated players with known 
   remove whatever was already different. Whole games are resampled 600 times, and only changes well
   beyond chance are named. "No clear response" can simply mean too few examples.
 
+## How "where your attacks work" works
+
+Every attack you start in neutral either hits, or misses or gets shielded and may then get you hit or grabbed. The two
+rings are the distances where hits stop being 10 points more common than punishes, and where they stop being more common
+at all. A ring is saved only if it turns up in at least 9 of 10 resamplings of your games. Moves are ranked by hits minus
+punishes at that distance, with small samples pulled towards your average.
+
+"Reaction or read?" counts how soon your attack starts after theirs. Sooner than your quickest reaction, it cannot have
+been a reaction. Later, it may have been one, or a plan you were going to carry out anyway.
+
 ## How "when you decide" works
 
 While you are free on the ground in neutral, each frame carries some chance that you stop moving

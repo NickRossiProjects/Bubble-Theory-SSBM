@@ -2,6 +2,9 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.35** The Player Bubble now shows where your attacks work: green where they pay off, amber where they are about even,
+  with your best moves from that distance. "Reaction or Read?" replaces "When I Decide". Reaction Time says where its
+  numbers come from and leaves out Fox's laser. Needs SLP Analyzer 1.11.
 - **v33.34** The stun number takes the colour of the follow-up verdict.
 - **v33.33** Widescreen is read from the game instead of guessed from the window's shape, and neither Slippi's replay controls nor a window on top of Dolphin change the picture shape any more.
 - **v33.32** Finished combos stay for 1 second by default, and the time can be set in half seconds.

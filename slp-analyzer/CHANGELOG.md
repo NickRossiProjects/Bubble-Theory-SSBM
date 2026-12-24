@@ -1,5 +1,7 @@
 # Changelog
 
+- **1.11** Where your attacks work, by distance and move, and how many of your answers to an attack were too soon to be a
+  reaction. Both feed the overlay (v33.35 or later).
 - **1.10** Bubblegum icon for the standalone program.
 - **1.9** A window for choosing replays and the player, and a standalone Windows program. A handful of games no longer
   stops the report.

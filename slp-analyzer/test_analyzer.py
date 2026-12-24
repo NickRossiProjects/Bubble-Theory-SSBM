@@ -163,6 +163,56 @@ def test_decision_timing_is_recovered():
     assert q.ring(np.full(q.STEPS, .001), q.NOW) is None                 # someone who never hurries
 
 
+def attacker(pays, even, games=60, seed=0):
+    """Someone whose hits minus punishes fall in a line through .1 at `pays` and 0 at `even`."""
+    rng, out = np.random.default_rng(seed), []
+    for _ in range(games):
+        rows = []
+        for d in rng.uniform(0, 70, 60):
+            net = np.clip(.1 * (even - d) / (even - pays), -.5, .5)
+            u = rng.random()
+            hit, lost = u < .3 + net / 2, u > .7 + net / 2
+            rows.append({"move": "bair" if rng.random() < .5 else "nair", "neutral": True, "dx": float(d), "dy": 0.0,
+                         "outcome": "hit" if hit else "whiff", "punished": bool(lost), "gap": 1.0})
+        out.append({"attacks": rows})
+    return out
+
+
+def test_where_attacks_work_is_found():
+    import outcomes
+    for pays, even in ((25, 35), (35, 50)):
+        found = np.array([[outcomes.model(attacker(pays, even, seed=s))["rings"][n][0] for n in ("pays", "even")]
+                          for s in range(6)])
+        assert np.all(abs(found.mean(0) - (pays, even)) < 3.5), found
+    saved = outcomes.for_overlay(attacker(25, 35))
+    assert saved["pays"] < saved["even"] and len(saved["moves"][2]) == 2 and saved["bands"][2][1] > saved["bands"][2][2]
+    assert outcomes.for_overlay(attacker(25, 35, games=3)) is None                    # too few
+
+
+def test_answers_to_an_attack():
+    def play(mine, theirs=50, gap=20, hit=False, hurt=None):
+        me, op = P(), P()
+        op.x[:] = gap
+        op.state[theirs:theirs + 28], op.age[theirs:theirs + 28] = 57, np.arange(1, 29)
+        me.state[mine:mine + 28], me.age[mine:mine + 28] = 57, np.arange(1, 29)
+        if hit:
+            me.hitlag[mine + 6:mine + 9] = op.hitlag[mine + 6:mine + 9] = 3
+            op.pct[mine + 6:] = 9
+        if hurt:
+            me.hurt[hurt:hurt + 3] = True
+        return events.answers(me, op)
+    assert play(54) == [[4, 0]] and play(68, hit=True) == [[18, 1]]
+    assert play(54, gap=60) == play(40) == play(54, hurt=52) == play(110) == []
+
+
+def test_share_of_early_answers():
+    import outcomes
+    games = [{"answers": [[5, 1]] * 6 + [[20, 0]] * 4}] * 10
+    found = outcomes.answers(games, 15.0)
+    assert (found["n"], found["early"], found["early_won"], found["late_won"]) == (100, .6, 1.0, 0.0)
+    assert outcomes.answers(games[:2]) is None and outcomes.answers(games, 4)["early"] == 0
+
+
 def test_version_is_in_the_changelog():
     import pathlib
     import ranges

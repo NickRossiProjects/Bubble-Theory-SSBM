@@ -1,17 +1,20 @@
 """A bubble around you, sized by how you actually play. The numbers come from the SLP Analyzer.
 
-habits (default): rings at the distances where your own decisions change.
+habits: rings at the distances where your own decisions change.
     red      closer than your commit line: more than half of what you start is an attack or grab
     amber    mixed: between a half and a third
     outside  you mostly move
 With it, in words: what you usually do at this distance, and how you usually respond when the
 opponent starts something.
 
-decide: when you usually stop moving around and pick something, from this distance and situation.
-The rings move with what the opponent is doing and whether the gap is closing.
-    red      you usually pick within 8 frames
-    amber    within 15
-    outside  you usually keep moving a while longer
+works (default): rings at the distances where your attacks stop working.
+    green    attacks you start here hit clearly more often than they get you punished
+    amber    about even
+    outside  you are punished more often than you hit
+With it, in words: your best moves from this distance.
+
+answers: no rings. When you attack back after an opponent's attack, how many frames it took: too soon
+to be a reaction, or late enough that it could be one.
 
 time: how close the nearest opponent can be before you cannot react, from your reaction times and
 what they can do from their current state.
@@ -41,15 +44,13 @@ ME = "me"
 DEFAULT = (15, 20)              # quickest and typical reaction, in frames
 STATES = {"time": ("too close to react", "might react", "time to react"),
           "habits": ("commit range", "mixed range", "movement range"),
-          "decide": ("about to decide", "deciding soon", "still moving")}
-FREE = (*range(14, 22), 39, 40, 41)                 # standing, walking, dashing, crouching
-LANDING = (42, 43, 70, 71, 72, 73, 74)
+          "works": ("attacks pay off", "about even", "attacks cost you")}
 SPACIES = (1, 22)                                   # Fox and Falco: their specials span many states
-RECENT = 5 / 60                                     # seconds over which speeds are measured
 NOTE = 1.5                      # seconds a response stays on screen
 HAPPENS = {"attack": "attacks", "grab": "grabs", "dash in": "dashes in", "dash away": "dashes away",
            "jump": "jumps", "shield": "shields", "dodge": "rolls or dodges", "projectile": "shoots"}
 COLOURS = ((255, 60, 60), (255, 190, 40), (110, 220, 130))
+MOVES = {key: label.lower() for _, _, listed in moves.CATEGORIES for key, label in listed}
 HOME = Path(os.path.expanduser("~"))
 FILES = (HOME / ".bubble-theory" / "ranges.json",
          HOME / ".melee-lab" / "ranges.json",           # where versions before 33.12 looked
@@ -96,59 +97,67 @@ def habits_in(data):
     return {int(c): h for c, h in found.items()} if isinstance(found, dict) else {}
 
 
+def colours(kind):
+    """Inner ring, outer ring, beyond both. Close is good for your own attacks, bad for reacting to theirs."""
+    return COLOURS[::-1] if kind == "works" else COLOURS
+
+
 def label(kind, state, outer_known=True):
     """What the ring the opponent is in means. Without an outer ring, only the inner one is known."""
-    if kind == "habits" and state == 2 and not outer_known:
-        return "outside commit range"
+    if state == 2 and not outer_known and kind in ("habits", "works"):
+        return "outside commit range" if kind == "habits" else "attacks no longer pay off"
     return STATES[kind][state]
 
 
-def decisions_in(data):
-    """{character id: decision timing} for the characters there are enough games with."""
-    found = data.get("decisions")
-    return {int(c): d for c, d in found.items()} if isinstance(found, dict) else {}
+def works_in(data):
+    """{character id: where their attacks work} for the characters there are enough games with."""
+    found = data.get("works")
+    return {int(c): w for c, w in found.items()} if isinstance(found, dict) else {}
 
 
-def decisions_for(saved, char):
-    """(decision timing, borrowed from), like habits_for."""
+def works_for(saved, char):
+    """(where attacks work, borrowed from), like habits_for."""
     if char in saved or not saved:
         return saved.get(char), None
-    most = max(saved, key=lambda c: saved[c].get("picks", 0))
+    most = max(saved, key=lambda c: sum(b[0] for b in saved[c]["bands"] if b))
     return saved[most], most
 
 
-def doing(p, toward):
-    """What a player is doing, in the words the SLP Analyzer uses. toward: units per frame towards me."""
-    now = p.action.value
-    if 178 <= now <= 182:
-        return "shielding"
-    if now in LANDING or moves.move_key(p.character, [now]) or (
-            p.character.value in SPACIES and 341 <= now < 370):
-        return "busy"
-    if not p.on_ground:
-        return "jumping in" if toward > .5 else "in the air"
-    return "coming in" if toward > .6 else "backing off" if toward < -.6 else "holding still"
+def move_name(char, key):
+    """What players call a move."""
+    if key == "downb" and char.value in SPACIES:
+        return "shine"
+    if key == "downb" and char.name == "JIGGLYPUFF":
+        return "Rest"
+    return MOVES.get(key, key)
 
 
-def decision_rings(timing, what, gap):
-    """(inner, outer) distance within which I usually pick in time, right now. 0 if nowhere."""
-    step, chance = timing["step"], np.array(timing["chance"])
-    chance = chance * timing["what"].get(what, 1) * timing["gap"].get(gap, 1)
-    middle = (np.arange(len(chance)) + .5) * step
-    fine = np.linspace(middle[0], middle[-1], 200)
-    waits = np.log(2) / np.maximum(np.interp(fine, middle, chance), 1e-6)
-    out = []
-    for limit in (timing["now"], timing["soon"]):
-        slow = waits > limit
-        out.append(0.0 if slow[0] else float(fine[np.argmax(slow)] if slow.any() else fine[-1]))
-    return np.array(out)
+def best_moves(works, distance, char):
+    """How my attacks have gone from this distance, and my best moves there, as lines of text."""
+    k = int(distance // works["step"])
+    band = works["bands"][k] if k < len(works["bands"]) else None
+    if not band:
+        return ["too few of your attacks from this far away"]
+    lines = [f"your attacks hit {band[1]:.0%}, punished {band[2]:.0%}"]
+    best = [f"{move_name(char, key)} {hit:.0%} (punished {lost:.0%})" for key, hit, lost, _ in works["moves"][k][:2]]
+    return lines + (["Best from here: " + ", ".join(best)] if best else [])
 
 
-def typical_wait(timing, distance, what, gap):
-    """Frames until I have usually picked something, from here."""
-    chance = timing["chance"]
-    k = min(int(distance // timing["step"]), len(chance) - 1)
-    return np.log(2) / max(chance[k] * timing["what"].get(what, 1) * timing["gap"].get(gap, 1), 1e-6)
+def measured(data):
+    """My two reaction times in words, and whether they were measured or are only the usual ones."""
+    quick, typical = reactions(data)
+    times = f"{quick}f quickest, {typical}f typical"
+    if not isinstance(data.get("react"), (int, float)):
+        return f"{times}\nEstimates. Run the SLP Analyzer\nto measure yours."
+    games = f" from {data['games']:,} games" if isinstance(data.get("games"), int) else ""
+    if not isinstance(data.get("react_first"), (int, float)):
+        return f"{times}\nTypical measured{games},\nquickest estimated."
+    return f"{times}\nMeasured{games}."
+
+
+def harmless(char):
+    """Moves there is no need to react to: Fox's laser does not stun."""
+    return frozenset(["neutralb"]) if char.name == "FOX" else frozenset()
 
 
 def habits_for(saved, char):

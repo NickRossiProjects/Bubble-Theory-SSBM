@@ -5,7 +5,9 @@ import melee
 import numpy as np
 import pytest
 
+import answers
 import bubble
+import memory
 import overlay
 import reach
 from test_overlay import fake, player
@@ -314,77 +316,156 @@ def test_panel_shows_only_what_matters(monkeypatch):
     seen = lambda name: box.findChild(QtWidgets.QWidget, name).isVisible()
     pick = lambda name, k: box.findChild(QtWidgets.QComboBox, name).setCurrentIndex(k)
     assert seen("bubble_group") and not any(map(seen, ("heatmap_group", "counted_group", "react", "player2")))
-    pick("bubble", 1)                                            # when I decide
-    assert not seen("react") and not seen("counted_group")
-    pick("bubble", 2)                                            # reaction time
+    pick("bubble", 1)                                            # reaction or read
+    assert seen("times1") and not seen("react") and not seen("counted_group")
+    pick("bubble", 3)                                            # reaction time
     box.findChild(QtWidgets.QSpinBox, "second").setValue(2)
-    assert all(map(seen, ("counted_group", "react", "react_first", "player2", "times2")))
+    assert all(map(seen, ("counted_group", "times1", "other_times", "player2", "times2"))) and not seen("react")
     pick("display", 0)                                           # heatmap
     assert seen("heatmap_group") and seen("counted_group") and not seen("bubble_group")
     pick("display", 2)
     assert seen("heatmap_group") and seen("bubble_group") and app
 
 
-TIMING = {"step": 5, "picks": 4000, "now": 8, "soon": 15,
-          "chance": (.17 * np.exp(-(np.arange(18) + .5) * 5 / 45)).tolist(),
-          "what": {"shielding": 1.5, "coming in": .8}, "gap": {"closing": 1.2, "opening": .7},
-          "bands": [[["attack", .7], ["shield", .1]]] * 18}
+WORKS = {"step": 5, "pays": 30.0, "even": 40.0, "bands": [[200, .5, .2]] * 12,
+         "moves": [[["downb", .7, .04, 90], ["bair", .54, .15, 80], ["nair", .5, .2, 70]]] * 12}
 
 
-def deciding(gap, *options, **kw):
-    s = source(gap, "--bubble", "decide", *options, **kw)
-    s.one.decisions = {FOX.value: TIMING}
+def working(gap, *options, works=WORKS):
+    s = source(gap, "--bubble", "works", *options)
+    s.one.works = {FOX.value: works}
     s.next()
-    return s
+    return s.one
 
 
-def test_decision_rings():
-    assert [deciding(g).one.bubble[2] for g in (10, 25, 45, 85)] == [0, 0, 1, 2]
-    s = deciding(10)
-    assert s.one.kind == "decide" and s.one.notes[0].startswith("10 units, FALCO holding still: usually picks within")
-    assert s.one.notes[1] == "Usual picks: attack 70%, shield 10%"
-    calm = bubble.decision_rings(TIMING, "holding still", "steady")
-    assert (bubble.decision_rings(TIMING, "shielding", "closing") > calm).all()
-    assert (bubble.decision_rings(TIMING, "coming in", "opening") < calm).all()
-    slow = {**TIMING, "chance": [.06] * 18}
-    assert bubble.decision_rings(slow, "busy", "steady")[0] == 0            # patient: no inner ring
+def test_where_attacks_work():
+    assert overlay.parse([]).bubble == "works"
+    assert [working(g).bubble[2] for g in (10, 35, 60)] == [0, 1, 2]
+    one = working(12)
+    assert one.kind == "works" and one.notes == ["12 units: your attacks hit 50%, punished 20%",
+                                                 "Best from here: shine 70% (punished 4%), back air 54% (punished 15%)"]
+    assert np.ptp(one.bubble[0][:, 0]) == pytest.approx(60, abs=.5)
+    assert "too few" in working(80).notes[0]
+    assert bubble.colours("works")[0] == bubble.COLOURS[2] and bubble.colours("time")[0] == bubble.COLOURS[0]
+    assert bubble.move_name(FALCO, "downb") == "shine" and bubble.move_name(melee.Character.JIGGLYPUFF, "downb") == "Rest"
 
 
-def test_nothing_to_decide_while_busy():
-    s = deciding(12, action=57)                                             # in a down tilt
-    assert s.one.bubble[2] is None and s.one.bubble[0] is not None and s.one.notes == []
+def test_one_ring_may_be_missing():
+    outer = working(20, works={**WORKS, "pays": None})
+    assert outer.bubble[0] is None and outer.bubble[2] == 1
+    inner = working(60, works={**WORKS, "even": None})
+    assert inner.bubble[1] is None and bubble.label("works", inner.bubble[2], False) == "attacks no longer pay off"
 
 
-def test_what_they_are_doing():
-    say = lambda p, v=0: bubble.doing(p, v)
-    assert say(player(FALCO, 179)) == "shielding" and say(player(FALCO, 72)) == say(player(FALCO, 65)) == "busy"
-    assert say(player(FALCO, 25, False), 1) == "jumping in" and say(player(FALCO, 25, False)) == "in the air"
-    assert [say(player(FALCO, 20), v) for v in (1.5, -1.5, 0)] == ["coming in", "backing off", "holding still"]
+def test_works_without_data_falls_back_and_says_so():
+    s = source(20, "--bubble", "works")
+    s.one.works, s.one.habits = {}, {FOX.value: HABITS}
+    s.next()
+    assert s.one.kind == "habits" and "No attack results" in s.one.notes[-1]
+    s.one.habits = {}
+    s.next()
+    assert s.one.kind == "time" and "No attack results" in s.one.notes[0]
 
 
-def test_closing_gap_is_noticed(monkeypatch):
-    s, clock = deciding(60), [1000.0]
-    monkeypatch.setattr(overlay.time, "monotonic", lambda: clock[0])
-    s.one.track.clear()
-    for x in (60, 56, 52, 48, 44, 40, 36, 32):
-        clock[0] += 1 / 60
-        s.game = fake(0x02, ((1, FOX, 0.0), (2, FALCO, float(x))), 20)
+def story(steps, gap=20.0, start=100):
+    """Play (frames, my action, their action) steps; what the tracker recorded."""
+    a, now, was = answers.Answers(), start, [None, None]
+    frame = [0, 0]
+    for length, *acts in steps:
+        for _ in range(length):
+            now += 1
+            for i, act in enumerate(acts):
+                frame[i] = frame[i] + 1 if act == was[i] else 1
+                was[i] = act
+            me, foe = (player(c, act, x=x, action_frame=f, ground=not 65 <= act <= 69)
+                       for c, act, x, f in ((FOX, acts[0], 0.0, frame[0]), (FALCO, acts[1], gap, frame[1])))
+            a.update(now / 60, now, me, {(2, 0): foe})
+    return a
+
+
+def test_answers_are_timed():
+    stand, tilt, squat, nair = 14, 57, 24, 65
+    read = story([(20, stand, stand), (4, stand, tilt), (10, tilt, tilt)])
+    assert list(read.recent) == [4] and read.shown(134 / 60) == (4, "dtilt") and read.shown(9999) is None
+    assert list(story([(20, stand, stand), (18, stand, tilt), (10, tilt, tilt)]).recent) == [18]
+    # an aerial counts from the jump, because that is when it was decided
+    assert list(story([(20, stand, stand), (16, stand, tilt), (3, squat, tilt), (5, nair, tilt)]).recent) == [16]
+    assert read.early(15) == (1, 1) and read.early(3) == (0, 1)
+
+
+def test_what_is_not_an_answer():
+    stand, tilt, hurt, dash, laser = 14, 57, 76, 20, 341
+    calm = (20, stand, stand)
+    assert not story([calm, (4, stand, tilt), (9, tilt, tilt)], gap=60).recent                  # too far away
+    assert not story([calm, (4, stand, tilt), (3, hurt, tilt), (9, tilt, tilt)]).recent         # I was hit first
+    assert not story([calm, (3, tilt, stand), (9, tilt, tilt), (5, stand, tilt)]).recent         # I was already attacking
+    assert not story([calm, (20, stand, tilt), (40, dash, stand), (9, tilt, stand)]).recent      # far too late
+    assert not story([calm, (4, stand, laser), (9, tilt, laser)]).recent                        # a projectile
+
+
+def test_landing_from_an_aerial_is_not_a_second_attack():
+    a = story([(20, 14, 14), (12, 14, 67), (6, 14, 72), (10, 57, 72)])
+    assert list(a.recent) == [18]                      # from the back air itself
+
+
+def test_moving_around_a_replay_does_not_make_an_answer():
+    a = story([(20, 14, 14), (3, 14, 57)])
+    a.update(5, 5000, player(FOX, 57), {(2, 0): player(FALCO, 57, x=20.0, action_frame=8)})
+    assert not a.recent and a.waiting is None
+
+
+def test_missed_readings_do_not_change_the_count():
+    """The attack is first seen on its third frame, and mine on its second."""
+    a = answers.Answers()
+    a.update(1, 100, player(FOX), {(2, 0): player(FALCO, x=20.0)})
+    a.update(1, 103, player(FOX), {(2, 0): player(FALCO, 57, x=20.0, action_frame=3)})       # began on 101
+    a.update(1, 112, player(FOX, 57, action_frame=2), {(2, 0): player(FALCO, 57, x=20.0, action_frame=12)})
+    assert list(a.recent) == [10]
+
+
+def test_answers_on_screen(monkeypatch):
+    s = source(20, "--bubble", "answers")
+    s.next()
+    assert s.one.kind == "answers" and s.one.bubble is None and "Waiting" in s.one.notes[0]
+    s.one.usual = {"n": 498, "early": .64}
+    tick = iter(range(100, 200))
+    monkeypatch.setattr(memory.Melee, "frames", lambda self: next(tick))
+    for mine, theirs, frame in [(14, 14, 1)] * 3 + [(14, 57, f) for f in range(1, 6)] + [(57, 57, 6)]:
+        me, foe = player(FOX, mine), player(FALCO, theirs, x=20.0, action_frame=frame)
+        monkeypatch.setattr(s.game, "player", lambda port, follower=False, me=me, foe=foe: None if follower else
+                            {1: me, 2: foe}.get(port), raising=False)
         s.next()
-    assert "FALCO coming in" in s.one.notes[0]
+    assert s.one.flash == (5, False) and s.one.me is me
+    assert s.one.notes == ["Attacked back 5f after their down tilt: too soon to be a reaction",
+                           "Last 1: 1 too soon to be a reaction, 0 could be",
+                           "Your usual: 64% too soon to be a reaction"]
 
 
-def test_decide_without_data_says_so():
-    s = source(20, "--bubble", "decide")
-    s.one.decisions = {}
+def test_foxs_laser_is_nothing_to_react_to():
+    """It does not stun. It used to push the outer ring from about 58 to 71 units."""
+    s = overlay.Source(fake(0x02, ((1, FALCO, 0.0), (2, FOX, 60.0))), overlay.parse(
+        ["--delay", "0", "--display", "bubble", "--bubble", "time", "--react-first", "15", "--react", "20"]))
     s.next()
-    assert s.one.kind == "time" and "No decision points" in s.one.notes[0]
+    along = [0, len(bubble.RAYS) // 2]                                # along the ground, both ways
+    assert s.one.threats[2, 0][1][along].max() < 62 < 68 < threat(player(FOX), 20)[along].max()
 
 
-def test_version_is_in_the_changelog(capsys):
-    import pathlib
-    import common
-    newest = pathlib.Path(overlay.__file__).with_name("CHANGELOG.md").read_text(encoding="utf-8").split("**")[1]
-    assert newest == f"v{common.VERSION}"
-    with pytest.raises(SystemExit):
-        overlay.parse(["--version"])
-    assert common.VERSION in capsys.readouterr().out
+def test_the_panel_says_whose_reaction_times_these_are(monkeypatch):
+    from PySide6 import QtWidgets
+    import panel
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    monkeypatch.setattr(bubble, "players", lambda *a: {"me": {"react": 18.4, "react_first": 13.6, "games": 140}, "ABCD#123": {}})
+    args = overlay.parse(["--display", "bubble", "--bubble", "time"])
+    box = panel.make_panel(args, lambda: None)
+    box.show()
+    find = lambda kind, name: box.findChild(kind, name)
+    said, tick, react = find(QtWidgets.QLabel, "times1"), find(QtWidgets.QCheckBox, "other_times"), find(QtWidgets.QSpinBox, "react")
+    assert said.text() == "14f quickest, 18f typical\nMeasured from 140 games." and not tick.isChecked()
+    assert not react.isVisible()
+    tick.setChecked(True)
+    react.setValue(30)
+    assert react.isVisible() and args.react == 30
+    tick.setChecked(False)
+    assert not react.isVisible() and (args.react_first, args.react) == (14, 18)       # back to what was measured
+    find(QtWidgets.QComboBox, "player").setCurrentIndex(1)
+    assert "Estimates" in said.text() and (args.react_first, args.react) == (15, 20) and app

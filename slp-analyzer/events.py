@@ -479,6 +479,26 @@ def picking(me, op, edge):
     return {"cells": rows, "kinds": kinds}
 
 
+ANSWER, CLOSE = 45, 45                                    # frames after their attack, and units away
+
+
+def answers(me, op):
+    """[frames from the start of their attack to the start of mine, whether mine then hit], when I was free."""
+    theirs = np.array([s for _, s, e in instances(op) if any(op.boxes.get(int(x)) for x in set(op.state[s:e]))], int)
+    landed, out, used = struck(op, me), [], set()
+    for i, kind in starts(me, op):
+        before = theirs[theirs < i]
+        if kind not in COMMITS or not len(before):
+            continue
+        s = int(before[-1])
+        if (s in used or i - s > ANSWER or me.state[s] not in FREE or me.air[s] or (me.hurt | me.held)[s:i].any()
+                or np.hypot(op.x[s] - me.x[s], op.y[s] - me.y[s]) > CLOSE):
+            continue
+        used.add(s)
+        out.append([i - s, int(((landed >= i) & (landed <= i + 30)).any())])
+    return out
+
+
 def extract(path, code):
     me, op, info = load(path, code)
     if me is None:
@@ -488,4 +508,5 @@ def extract(path, code):
             "minutes": len(me.state) / 3600, "attacks": moves, "exec": execution(me, op),
             "stimuli": stimuli(me, op), "decisions": decisions(me, op, moves),
             "habits": habits(me, op, EDGE.get(info["stage"], 80)),
+            "answers": answers(me, op),
             "picking": picking(me, op, EDGE.get(info["stage"], 80))}

@@ -3,7 +3,7 @@
 A live overlay for Super Smash Bros. Melee on Slippi Dolphin. It shows:
 
 - **where each character can hit** in the next few frames
-- **your own spacing habits**, as a bubble around your character
+- **where your attacks work**, as a bubble around your character, and whether you reacted or guessed
 - **DI, stun and combos**: where a hit sends someone, how long they are stuck, and whether a follow-up is true
 
 It works in replays, versus, training and event mode, including both Training Mode builds. **It draws nothing online.**
@@ -37,14 +37,19 @@ none of those reach it, not that it is safe. Under **Moves Counted** you can lea
 A bubble around you, sized by how you really play. It needs the
 [Bubble Theory SLP Analyzer](slp-analyzer/README.md), which reads your replays. Run that once, then restart the overlay.
 
-| Shows | Red | Amber | Outside |
+| Shows | Inner ring | Outer ring | Beyond |
 |---|---|---|---|
-| **Spacing Habits** | you mostly attack or grab | mixed | you mostly move |
-| **When I Decide** | you usually act within 8 frames | within 15 | you usually wait longer |
-| **Reaction Time** | too close to react to | only your quickest reaction is in time | time to react |
+| **Where Attacks Work** | green: your attacks pay off | amber: about even | punished more than you hit |
+| **Spacing Habits** | red: you mostly attack or grab | amber: mixed | you mostly move |
+| **Reaction Time** | red: too close to react to | amber: only your quickest reaction is in time | time to react |
 
-The text in the corner says what you usually do at that distance and how you usually respond. It describes your habits
-in neutral, not what is right.
+- **Where Attacks Work** also names your best moves from that distance. "Pays off" means hitting at least 10 points more
+  often than being punished for a miss or a shielded hit. It shows how your attacks have gone, not what is right.
+- **Reaction or Read?** has no ring. When you attack back after an opponent's attack, it shows how many frames you took.
+  Sooner than your quickest reaction, it was a read or already decided. Later, it could be a reaction. It counts attacks
+  that begin within 45 units while you stand, walk or dash. Projectiles are left out.
+- **Reaction Time** follows what the opponent could do right now, so it changes while you stand still. Fox's laser is left
+  out, because it does not stun. **Try Other Reaction Times** replaces your measured ones until you untick it.
 
 To show someone else, run the Analyzer with their connect code and pick them under **Player**. Set a port under
 **Second Player** for two bubbles at once.

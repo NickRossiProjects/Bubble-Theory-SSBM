@@ -109,13 +109,20 @@ def make_panel(args, on_close):
 
     # -- player bubble ---------------------------------------------------------
     ring = group("Player Bubble", "bubble_group")
-    choice("Shows", "bubble", (("Spacing Habits", "habits"), ("When I Decide", "decide"),
-                                 ("Reaction Time", "time")), ring)
+    choice("Shows", "bubble", (("Where Attacks Work", "works"), ("Reaction or Read?", "answers"),
+                               ("Spacing Habits", "habits"), ("Reaction Time", "time")), ring)
     known = bubble.players()
     names = [("Me" if k == bubble.ME else k, k) for k in known]
     first = group("First Player", "first_group", ring)
     number("Port", "me", 1, 4, form=first)
     choice("Player", "player", names, first)
+    mine = QtWidgets.QLabel()                      # what was measured, so it is clear whose numbers these are
+    mine.setObjectName("times1")
+    first.addRow("Reactions", mine)
+    other = QtWidgets.QCheckBox("Try Other Reaction Times")
+    other.setObjectName("other_times")
+    other.setChecked((args.react_first, args.react) != bubble.reactions(known[args.player]))
+    first.addRow(other)
     number("Typical reaction (frames)", "react", 1, 60, form=first)
     number("Quickest reactions (frames)", "react_first", 1, 60, form=first)
     second = group("Second Player", "second_group", ring)
@@ -124,7 +131,7 @@ def make_panel(args, on_close):
     choice("Player", "player2", names, second)
     times = QtWidgets.QLabel()                     # the second player's are only shown
     times.setObjectName("times2")
-    second.addRow("Reaction (frames)", times)
+    second.addRow("Reactions", times)
 
     def use_times():
         """Each player brings their own reaction times."""
@@ -132,7 +139,12 @@ def make_panel(args, on_close):
         for name, value in (("react", typical), ("react_first", quick)):
             content.findChild(QtWidgets.QSpinBox, name).setValue(value)
 
-    content.findChild(QtWidgets.QComboBox, "player").currentIndexChanged.connect(lambda _: use_times())
+    def follow_player(_):
+        other.setChecked(False)
+        use_times()
+
+    content.findChild(QtWidgets.QComboBox, "player").currentIndexChanged.connect(follow_player)
+    other.toggled.connect(lambda on: None if on else use_times())      # back to what was measured
 
     # -- heatmap ---------------------------------------------------------------
     heat = group("Heatmap", "heatmap_group")
@@ -383,6 +395,7 @@ def make_panel(args, on_close):
     def show_relevant(*_):
         """Only settings that do something in the current mode."""
         bubbles, timed = args.display != "heatmap", args.bubble == "time"
+        timing = args.bubble in ("time", "answers")
         named = lambda kind, name: content.findChild(kind, name)
         named(QtWidgets.QGroupBox, "bubble_group").setVisible(bubbles)
         named(QtWidgets.QGroupBox, "heatmap_group").setVisible(args.display != "bubble")
@@ -391,18 +404,19 @@ def make_panel(args, on_close):
         for row in (keep, *extras):
             stunned.setRowVisible(row, args.trail)
         for name in ("react", "react_first"):
-            first.setRowVisible(named(QtWidgets.QSpinBox, name), timed)
+            first.setRowVisible(named(QtWidgets.QSpinBox, name), timing and other.isChecked())
+        first.setRowVisible(mine, timing)
+        first.setRowVisible(other, timing)
+        mine.setText(bubble.measured(known[args.player]))
         on = args.second not in (0, args.me)
         second.setRowVisible(named(QtWidgets.QComboBox, "player2"), on)
-        second.setRowVisible(times, on and timed)
-        quick, typical = bubble.reactions(known[args.player2])
-        guessed = " (estimated)" if known[args.player2].get("react_first") is None else ""
-        times.setText(f"{typical} typical, {quick} quickest{guessed}")
+        second.setRowVisible(times, on and timing)
+        times.setText(bubble.measured(known[args.player2]))
         fit_height()
 
-    for name in ("display", "bubble", "player2"):
+    for name in ("display", "bubble", "player", "player2"):
         content.findChild(QtWidgets.QComboBox, name).currentIndexChanged.connect(show_relevant)
-    for name in ("combo", "trail"):
+    for name in ("combo", "trail", "other_times"):
         content.findChild(QtWidgets.QCheckBox, name).toggled.connect(show_relevant)
     for name in ("me", "second"):
         content.findChild(QtWidgets.QSpinBox, name).valueChanged.connect(show_relevant)

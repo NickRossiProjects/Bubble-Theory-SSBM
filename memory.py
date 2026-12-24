@@ -16,6 +16,7 @@ import moves
 from stats import NAMES, Stats
 
 SCENE = 0x80479D30                # current game mode (u8)
+FRAMES = 0x80479D60               # frames since this scene began (u32), the count Slippi uses too
 CAMERA = 0x80452C68
 CAMERA_SETUP = 0x8036A4A8         # the instruction every version of the widescreen code replaces with a jump
 SLOTS, SLOT_SIZE = 0x80453080, 0xE90
@@ -71,6 +72,9 @@ class Melee:
 
     def mode(self):
         return self.u8(SCENE)
+
+    def frames(self):
+        return self.u32(FRAMES)
 
     def camera(self):
         if not self.valid(self.u32(CAMERA)):

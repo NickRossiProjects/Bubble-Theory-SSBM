@@ -16,6 +16,7 @@ import numpy as np
 import psutil
 
 import align
+import answers
 import bubble
 import combo
 import common
@@ -339,7 +340,7 @@ class Bubble:
         self.player = self.wanted()             # "me" or a connect code
         data = bubble.players().get(self.player, {})
         self.habits, self.times = bubble.habits_in(data), bubble.reactions(data)
-        self.decisions = bubble.decisions_in(data)
+        self.works, self.usual = bubble.works_in(data), data.get("answers")
         self.said = None
 
     def clear(self):
@@ -348,8 +349,9 @@ class Bubble:
         self.bubble = None                      # (inner outline, outer outline, state)
         self.notes, self.said = [], None        # lines of text, and the last response shown
         self.were = {}                          # port -> action last seen
-        self.radii = None                       # decision rings as drawn
-        self.track = collections.deque()        # (time, opponent, my place, theirs), to measure speed
+        self.me = None                          # where to put it
+        self.flash = None                       # (frames I took, could it be a reaction), just now
+        self.answers = answers.Answers()
 
     def port(self):
         """The port it sits on, or 0 for none."""
@@ -361,22 +363,22 @@ class Bubble:
         """Frames to look ahead: (quickest, typical). The settings window changes the first player's."""
         return self.times if self.second else (self.args.react_first, self.args.react)
 
-    def update(self, current):
-        """Move the bubble towards its newest shape and see where the opponent stands."""
+    def update(self, current, count=0):
+        """Move the bubble towards its newest shape and see where the opponent stands. count: the game's frame."""
         now, a = time.monotonic(), self.args
         passed = 1 / 60 if self.eased is None else now - self.eased
-        self.eased, self.bubble, self.notes = now, None, []
+        self.eased, self.bubble, self.notes, self.flash = now, None, [], None
         if self.wanted() != self.player:             # changed in the settings window
             self.load()
+            self.answers.reset()
         me = current.get((self.port(), 0))
         others = {k: p for k, p in current.items() if k[0] != self.port()}
         habits, borrowed = bubble.habits_for(self.habits, me.character.value) if me else (None, None)
-        timing, lent = bubble.decisions_for(self.decisions, me.character.value) if me else (None, None)
-        self.kind = ("habits" if a.bubble == "habits" and habits else
-                     "decide" if a.bubble == "decide" and timing else "time")
-        if a.display == "heatmap" or me is None or not (others or habits and self.kind == "habits"):
-            self.size, self.said, self.were, self.radii = None, None, {}, None
-            self.track.clear()
+        works, lent = bubble.works_for(self.works, me.character.value) if me else (None, None)
+        self.kind = ("works" if a.bubble == "works" and works else "answers" if a.bubble == "answers" else
+                     "habits" if a.bubble in ("habits", "works") and habits else "time")
+        if a.display == "heatmap" or me is None or not (others or self.kind in ("habits", "works")):
+            self.size, self.said, self.were = None, None, {}
             return
         port = bubble.nearest(me, others)
         if self.kind == "habits":
@@ -384,15 +386,20 @@ class Bubble:
             if borrowed is not None:
                 self.notes.append(f"No habits saved for {me.character.name} yet: using "
                                   f"{melee.Character(borrowed).name} habits")
+            if a.bubble == "works":
+                self.notes.append("No attack results saved yet, run the latest SLP Analyzer: showing Spacing Habits")
             return
-        if self.kind == "decide":
-            self.follow_decisions(timing, me, others[port], port, now, passed)
+        if self.kind == "works":
+            self.follow_works(works, me, others, port)
             if lent is not None:
-                self.notes.append(f"No decision points saved for {me.character.name} yet: using "
+                self.notes.append(f"No attack results saved for {me.character.name} yet: using "
                                   f"{melee.Character(lent).name}")
             return
-        if a.bubble == "decide":
-            self.notes = ["No decision points saved yet, run the latest Bubble Theory SLP Analyzer: showing reaction time"]
+        if self.kind == "answers":
+            self.follow_answers(me, others, now, count)
+            return
+        if a.bubble == "works":
+            self.notes = ["No attack results saved yet, run the latest SLP Analyzer: showing Reaction Time"]
         if a.bubble == "habits":
             self.notes = ["No spacing habits saved yet, run the Bubble Theory SLP Analyzer: showing reaction time"]
         others = {k: p for k, p in others.items() if k in self.threats}
@@ -407,33 +414,40 @@ class Bubble:
         inside = [shape is not None and bubble.contains(shape, spot) for shape in (quick, typical)]
         self.bubble = quick, typical, inside.index(True) if any(inside) else 2
 
-    def follow_decisions(self, timing, me, them, port, now, passed):
-        """Rings at the distances where I usually pick something soon, in this situation."""
-        mine, theirs = (np.array((p.position.x, p.position.y)) for p in (me, them))
-        if self.track and self.track[-1][1] != port:
-            self.track.clear()
-        self.track.append((now, port, mine, theirs))
-        while len(self.track) > 2 and now - self.track[1][0] >= bubble.RECENT:
-            self.track.popleft()
-        then, _, mine0, theirs0 = self.track[0]
-        frames = max((now - then) * 60, 1)
-        away = float(np.hypot(*(theirs - mine)))
-        change = (away - float(np.hypot(*(theirs0 - mine0)))) / frames
-        toward = (theirs[0] - theirs0[0]) / frames * np.sign(mine[0] - theirs[0])
-        what = bubble.doing(them, toward)
-        gap = "closing" if change < -1 else "opening" if change >= 1 else "steady"
-        self.radii = bubble.blend(self.radii, bubble.decision_rings(timing, what, gap), passed)
-        rings = [bubble.ring(r, me) if r > bubble.GONE else None for r in self.radii]
-        if not me.on_ground or me.action.value not in bubble.FREE:
-            self.bubble = *rings, None                  # already doing something: nothing to decide
+    def follow_works(self, works, me, others, port):
+        """Rings at the distances where my attacks stop working, and my best moves from here."""
+        lines = works["pays"], works["even"]
+        rings = [bubble.ring(line, me) if line else None for line in lines]
+        if port is None:
+            self.bubble = *rings, None
             return
-        self.bubble = *rings, int(np.sum(away >= self.radii))
-        wait = bubble.typical_wait(timing, away, what, gap)
-        self.notes = [f"{away:.0f} units, {them.character.name} {what}: "
-                      + (f"usually picks within {wait:.0f} frames" if wait < 60 else "usually keeps moving")]
-        k = int(away // timing["step"])
-        if k < len(timing["bands"]) and timing["bands"][k]:
-            self.notes.append("Usual picks: " + ", ".join(f"{pick} {s:.0%}" for pick, s in timing["bands"][k]))
+        them = others[port].position
+        away = float(np.hypot(them.x - me.position.x, them.y - me.position.y))
+        self.bubble = *rings, next((i for i, line in enumerate(lines) if line and away < line), 2)
+        self.notes = [f"{away:.0f} units: " + "; ".join(bubble.best_moves(works, away, me.character)[:1]),
+                      *bubble.best_moves(works, away, me.character)[1:]]
+
+    def follow_answers(self, me, others, now, count):
+        """What to say when I attack back: whether I can have been reacting."""
+        self.answers.update(now, count, me, others)
+        quick = self.spans()[0]
+        shown = self.answers.shown(now)
+        if shown:
+            took, move = shown
+            foe = min(others, key=lambda k: k, default=None)
+            who = others[foe].character if foe and len(others) == 1 else None
+            name = bubble.move_name(who, move) if who else "their attack"
+            self.flash, self.me = (took, took >= quick), me
+            self.notes.append(f"Attacked back {took}f after {'their ' + name if who else name}: "
+                              + ("could be a reaction" if took >= quick else "too soon to be a reaction"))
+        early, n = self.answers.early(quick)
+        if n:
+            self.notes.append(f"Last {n}: {early} too soon to be a reaction, {n - early} could be")
+        else:
+            self.notes.append("Waiting for you to attack back after an attack")
+        if self.usual and self.usual.get("n"):
+            self.notes.append(f"{'Your' if self.player == bubble.ME else 'Their'} usual: "
+                              f"{self.usual['early']:.0%} too soon to be a reaction")
 
     def follow_habits(self, habits, me, others, port, now):
         """Rings at my own distances, with what I usually do and how I usually respond."""
@@ -522,7 +536,7 @@ class Source:
                     if nana:
                         boxes[port, 1] = g.hitboxes(port, follower=True)
         self.falling = live
-        return (cam, players, launches, boxes) if cam and players else None
+        return (cam, players, launches, boxes, g.frames()) if cam and players else None
 
     def edges(self, port, p, follower=False):
         """The surface underfoot, relative to the character."""
@@ -608,9 +622,10 @@ class Source:
             cached = self.cache.get(port)
             if not cached or cached[0] != key:
                 facing = [(b, spans) for b, at, spans in timed if at != port[0]]
+                skip = bubble.harmless(p.character)
                 if display != "heatmap" and facing:
-                    grid = reach.compute(p, max(s for _, spans in facing for s in spans), values, enabled, bubble.CELL, off=off,
-                                         projectiles=shots, edges=edges, stun=stun)
+                    grid = reach.compute(p, max(s for _, spans in facing for s in spans), values, enabled, bubble.CELL,
+                                         off=off | skip, projectiles=() if skip else shots, edges=edges, stun=stun)
                     for b, spans in facing:
                         b.threats[port] = np.stack([bubble.radii(grid, span) for span in spans])
                 if display == "bubble" or port[0] not in shown:
@@ -631,13 +646,13 @@ class Source:
     def delayed(self, now, read_at):
         """The newest reading that is at least `delay` game frames old."""
         if (self.args.trail or self.args.di_lines) and not self.history:
-            self.trail.update(read_at, *now[1:])
+            self.trail.update(read_at, *now[1:4])
         self.history.append((read_at, now))
         cutoff = read_at - self.args.delay / 60
         while len(self.history) > 1 and self.history[1][0] <= cutoff:
             self.history.popleft()
             if self.args.trail or self.args.di_lines:      # every reading, so that no hit is missed
-                self.trail.update(self.history[0][0], *self.history[0][1][1:])
+                self.trail.update(self.history[0][0], *self.history[0][1][1:4])
         return self.history[0][1]
 
     def next(self):
@@ -652,7 +667,7 @@ class Source:
             return None
         self.learner.see(now[1], now[3], self.args.check_hitboxes)
         self.args.hitbox_note = self.learner.summary()
-        cam, players, launches, _ = self.delayed(now, time.monotonic())
+        cam, players, launches, _, count = self.delayed(now, time.monotonic())
         if not (self.args.trail or self.args.di_lines):
             self.trail.reset()
         flying = [l for port, l in launches.items() if self.args.di_lines and port in self.args.di_ports]
@@ -684,8 +699,8 @@ class Source:
                 self.job = self.pool.submit(self.render, players, launches, self.settings())
         # The shape may be a few milliseconds old, but it is placed where the character is now.
         current = {port: p for port, p, *_ in players}
-        self.one.update(current)
-        self.two.update(current)
+        self.one.update(current, count)
+        self.two.update(current, count)
         shown = [(port, image, current[port], place)
                  for port, image, _, place in self.drawn if port in current]
         return (cam, shown) if shown else None
@@ -790,7 +805,7 @@ def make_widget(source, args, pid=None):
             for b in showing:
                 quick, typical, state = b.bubble
                 # Two bubbles are told apart by port colour, one keeps red and amber.
-                colours = (bubble.COLOURS if len(showing) == 1 else [common.PORT_COLOURS[b.port()]] * 2)
+                colours = (bubble.colours(b.kind) if len(showing) == 1 else [common.PORT_COLOURS[b.port()]] * 2)
                 paths = []
                 for points in (quick, typical):
                     path = QtGui.QPainterPath()
@@ -922,16 +937,10 @@ def make_widget(source, args, pid=None):
                         dot, = place(hit.path[:1])
                         stick_gate(dot, hit)
                         tag(dot, trail.di_words(hit), [])
-            for key, player, left, kind in source.stuns:
+            def sign(player, rows):
+                """Lines of (text, size, colour) on a dark panel above a character's head."""
                 spot = [(player.position.x, player.position.y + 19, 0)]
                 at = QtCore.QPointF(*(project(cam, spot, camera_aspect) * (pw, ph) + (x, y))[0])
-                verdict, words = source.verdicts.get(key, (None, "")) if args.combo else (None, "")
-                caption = "SHIELDSTUN REMAINING" if kind == "shield" else "STUN REMAINING"
-                white = (255, 255, 255)
-                number = combo.COLOURS[verdict] if words else white
-                rows = [(f"{left}f", 0.05, number), (caption, 0.02, white)] if args.stun else []
-                if words:
-                    rows.append((f"Follow-up: {words}", 0.026, combo.COLOURS[verdict]))
                 bottom, texts, back = at.y(), [], QtCore.QRectF()
                 for text, size, tint in reversed(rows):           # upwards from just above the head
                     font = QtGui.QFont(painter.font())
@@ -951,6 +960,21 @@ def make_widget(source, args, pid=None):
                 for shape, tint in texts:
                     painter.strokePath(shape, QtGui.QPen(QtGui.QColor(0, 0, 0), 4))
                     painter.fillPath(shape, QtGui.QColor(*tint))
+            for key, player, left, kind in source.stuns:
+                verdict, words = source.verdicts.get(key, (None, "")) if args.combo else (None, "")
+                caption = "SHIELDSTUN REMAINING" if kind == "shield" else "STUN REMAINING"
+                white = (255, 255, 255)
+                number = combo.COLOURS[verdict] if words else white
+                rows = [(f"{left}f", 0.05, number), (caption, 0.02, white)] if args.stun else []
+                if words:
+                    rows.append((f"Follow-up: {words}", 0.026, combo.COLOURS[verdict]))
+                sign(player, rows)
+            for b in (source.one, source.two):
+                if b.flash:
+                    took, could = b.flash
+                    tint = bubble.COLOURS[2] if could else bubble.COLOURS[1]
+                    sign(b.me, [(f"{took}f", 0.05, tint), ("COULD BE A REACTION" if could else "TOO SOON TO BE A REACTION",
+                                                           0.02, (255, 255, 255))])
             on = {b.port(): b for b in showing}
             named = [l for l in layers if l[0][0] in args.ports or l[0][0] in on]
             for row, ((port, _), _, player, _) in enumerate(named):
@@ -961,7 +985,7 @@ def make_widget(source, args, pid=None):
                     b, state = on[port], on[port].bubble[2]
                     text += "" if b.player == bubble.ME else f" ({b.player})"
                     text += f"  {bubble.label(b.kind, state, b.bubble[1] is not None)}"
-                    tint = tint if len(on) > 1 else bubble.COLOURS[state]
+                    tint = tint if len(on) > 1 else bubble.colours(b.kind)[state]
                 at = QtCore.QPointF(x + 10, y + 22 + 18 * row)
                 painter.setPen(QtGui.QColor(0, 0, 0))
                 painter.drawText(at + QtCore.QPointF(1, 1), text)
