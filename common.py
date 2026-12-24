@@ -1,11 +1,13 @@
 """Command line options and colouring shared by the overlay and the replay viewer."""
+import argparse
+
 import cv2
 import numpy as np
 
 import moves
 import reach
 
-VERSION = "33.20"                     # see CHANGELOG.md
+VERSION = "33.21"                     # see CHANGELOG.md
 
 # The earliest frames in --contrast high when several characters are on screen.
 EARLY_COLOURS = {1: (255, 70, 200), 2: (40, 225, 240), 3: (255, 125, 20), 4: (190, 245, 50)}
@@ -33,6 +35,8 @@ def add_arguments(ap):
                     help="seconds a finished combo stays, 0 for until the next one (default)")
     ap.add_argument("--trail-no-di", action="store_true",
                     help="also show, faintly, where each hit would have gone without DI")
+    ap.add_argument("--trail-hitboxes", action=argparse.BooleanOptionalAction, default=True,
+                    help="show the hitboxes of each hit in a true combo (default: on)")
     ap.add_argument("--trail-alone", action="store_true",
                     help="hide the reach heatmap while a true combo is on screen")
     ap.add_argument("--display", choices=("heatmap", "bubble", "both"), default="heatmap",

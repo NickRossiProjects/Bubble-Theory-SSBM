@@ -2,6 +2,7 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.21** True combos: the hitboxes can be hidden.
 - **v33.20** True combos: the path without DI is hidden unless asked for, and the heatmap can be hidden while one is shown.
 - **v33.19** The hitstun line is coloured by the stun left: yellow, pink, then violet as it runs out. Each hit shows
   the victim's stick and how much of the largest possible turn it gave.

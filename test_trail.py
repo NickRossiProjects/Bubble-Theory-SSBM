@@ -293,6 +293,8 @@ def test_no_di_path_and_heatmap_are_optional(monkeypatch):
                             for i in range(0, 640, 2) for j in range(80, 480, 2))
     assert drawn(picture("--trail-alone")) < drawn(picture()) / 2
     assert picture("--trail-alone", combo=False) == picture(combo=False)      # back once the combo has gone
+    bare = picture("--trail-alone", "--no-trail-hitboxes")
+    assert 0 < drawn(bare) < drawn(picture("--trail-alone"))                  # path and labels stay
     assert drawn(picture("--trail-alone", "--trail-no-di")) > drawn(picture("--trail-alone")) and app
 
 
@@ -310,4 +312,6 @@ def test_extra_settings_in_the_panel(monkeypatch):
     for t in ticks:
         assert t.isVisible()
         t.setChecked(True)
-    assert args.trail_alone and args.trail_no_di and app
+    assert args.trail_alone and args.trail_no_di and args.trail_hitboxes and app
+    box.findChild(QtWidgets.QCheckBox, "trail_hitboxes").setChecked(False)
+    assert not args.trail_hitboxes

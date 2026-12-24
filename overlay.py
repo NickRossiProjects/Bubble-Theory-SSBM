@@ -723,7 +723,7 @@ def make_widget(source, args, pid=None):
                     tint = QtGui.QColor(*common.PORT_COLOURS[hit.port])
                     soft = QtGui.QColor(tint)
                     soft.setAlpha(45)
-                    for cx, cy, r in hit.circles:
+                    for cx, cy, r in hit.circles if args.trail_hitboxes else ():
                         middle, side = place([(cx, cy), (cx + r, cy)])
                         size = abs(side.x() - middle.x())
                         painter.setBrush(soft)
