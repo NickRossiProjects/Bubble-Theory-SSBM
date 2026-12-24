@@ -185,10 +185,10 @@ def test_several_uses_are_put_together(table):
     assert data[1][19] == pytest.approx(19) and "DK" not in learner.summary()
 
 
-def test_a_laggy_game_is_learned_in_a_few_tries(table):
+def test_a_laggy_game_is_learned_in_a_few_tries(table, tmp_path):
     rng, tries = np.random.default_rng(0), []
     for _ in range(20):
-        learner, n = learn.Learner("nowhere/else.json"), 0
+        learner, n = learn.Learner(tmp_path / f"{len(tries)}.json"), 0
         reach.FD.framedata[C.DK].pop(learn.melee.Action(50), None)
         reach.move_arrays.cache_clear()
         while C.DK not in learner.known and n < 20:
