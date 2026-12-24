@@ -222,6 +222,15 @@ def make_panel(args, on_close):
     number("Keep for (seconds)", "trail_keep", 0, 600, form=stunned)
     keep = content.findChild(QtWidgets.QSpinBox, "trail_keep")
     keep.setSpecialValueText("until next")
+    extras = []
+    for name, text in (("trail_alone", "Hide the heatmap while a combo is shown"),
+                       ("trail_no_di", "Show the path without DI")):
+        tick = QtWidgets.QCheckBox(text)
+        tick.setObjectName(name)
+        tick.setChecked(getattr(args, name))
+        tick.toggled.connect(lambda v, name=name: setattr(args, name, v))
+        stunned.addRow(tick)
+        extras.append(tick)
 
     # -- picture -----------------------------------------------------------------
     picture = group("Picture", "picture_group")
@@ -365,7 +374,8 @@ def make_panel(args, on_close):
         named(QtWidgets.QGroupBox, "heatmap_group").setVisible(args.display != "bubble")
         named(QtWidgets.QGroupBox, "counted_group").setVisible(args.display != "bubble" or timed or args.combo)
         stunned.setRowVisible(note, args.combo)
-        stunned.setRowVisible(keep, args.trail)
+        for row in (keep, *extras):
+            stunned.setRowVisible(row, args.trail)
         for name in ("react", "react_first"):
             first.setRowVisible(named(QtWidgets.QSpinBox, name), timed)
         on = args.second not in (0, args.me)

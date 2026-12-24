@@ -625,8 +625,9 @@ def make_widget(source, args, pid=None):
                 painter.drawRect(QtCore.QRectF(x, y, pw, ph).adjusted(1, 1, -2, -2))
             painter.setClipRect(QtCore.QRectF(x, y, pw, ph))
             painter.setRenderHint(QtGui.QPainter.SmoothPixmapTransform)
+            kept = source.trail.current(time.monotonic(), args.trail_keep) if args.trail else []
             for port, image, player, (left, top, w, h) in layers:
-                if not image.size:
+                if not image.size or args.trail_alone and kept:
                     continue
                 pts = project(cam, corners(player), camera_aspect) * (pw, ph) + (x, y)
                 src = QtGui.QPolygonF([QtCore.QPointF(*c)
@@ -708,15 +709,12 @@ def make_widget(source, args, pid=None):
                 painter.strokePath(text, QtGui.QPen(QtGui.QColor(0, 0, 0), 4))
                 painter.fillPath(text, QtGui.QColor(255, 255, 255))
 
-            kept = source.trail.current(time.monotonic(), args.trail_keep) if args.trail else []
             for done in kept:
-                for hit in done.hits:           # white dashes: no DI. Coloured: where they really went.
-                    if len(hit.plain) > 1:
+                for hit in done.hits:           # where they really went, over where no DI would have led
+                    if args.trail_no_di and len(hit.plain) > 1:
                         line = QtGui.QPolygonF(place(hit.plain))
-                        for colour, thick, how in (((0, 0, 0, 160), 5, QtCore.Qt.SolidLine),
-                                                   (common.DI_COLOURS["none"], 2.5, QtCore.Qt.DashLine)):
-                            painter.setPen(QtGui.QPen(QtGui.QColor(*colour), thick, how))
-                            painter.drawPolyline(line)
+                        painter.setPen(QtGui.QPen(QtGui.QColor(*common.DI_COLOURS["none"], 110), 1.5, QtCore.Qt.DashLine))
+                        painter.drawPolyline(line)
                     if len(hit.path) > 1:
                         full = hit.length or next((v for v in hit.left if v), 0)      # still in hitlag
                         graded(place(hit.path), "path", [full if v is None else v for v in hit.left])

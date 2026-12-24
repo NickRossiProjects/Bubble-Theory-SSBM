@@ -159,8 +159,10 @@ aerials only, or leave out a move you would not use.
 **Leave true combos on screen** (`--trail`) records combos that really happened and leaves them on the stage,
 following the camera. Each hit shows the hitboxes that were out when it landed, in the attacker's port colour,
 with its number and name. The coloured line is where the victim really went, SDI and DI included, going from yellow to violet as
-the stun runs out (a line that stops while still yellow was hit with time to spare); the white dashes
-are where that hit would have sent them without either. Hits count while the victim is still in hitstun or held in
+the stun runs out (a line that stops while still yellow was hit with time to spare); tick **Show the path without DI**
+(`--trail-no-di`) to add a faint line for where that hit would have sent them with neither. **Hide the heatmap
+while a combo is shown** (`--trail-alone`) clears the reach heatmap until the combo goes away; with **Keep for**
+on *until next* that is until the next match, so set a few seconds to get it back sooner. Hits count while the victim is still in hitstun or held in
 a grab, and it takes two different moves. The last combo stays until the next one, or for a set number of
 seconds (`--trail-keep`).
 

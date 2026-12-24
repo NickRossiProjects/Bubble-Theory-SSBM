@@ -268,3 +268,46 @@ def test_stick_is_drawn_with_the_di_lines(monkeypatch):
         w.render(img, QtCore.QPoint(), QtGui.QRegion(), QtWidgets.QWidget.RenderFlag(0))
         return img
     assert picture(None) != picture((0.0, 0.0)) != picture((1.0, 0.0)) != picture((-1.0, 0.0)) and app
+
+
+def test_no_di_path_and_heatmap_are_optional(monkeypatch):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    from PySide6 import QtCore, QtGui, QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    def picture(*options, combo=True):
+        s = overlay.Source(fake(fighters=((1, FOX, 0.0),)), overlay.parse(["--delay", "0", "--trail", *options]))
+        w = overlay.make_widget(s, s.args)
+        w.resize(640, 480)
+        w.frame = s.next()
+        if combo:
+            g = Game()
+            g.frame()
+            g.hit(A.UPTILT.value)
+            s.trail.done, s.trail.since = g.hit(A.UAIR.value)[0], 1e12
+            s.trail.done.hits[0].plain = [(-60.0, 10.0), (-60.0, 60.0)]      # well away from the heatmap
+        img = QtGui.QImage(640, 480, QtGui.QImage.Format_ARGB32)
+        img.fill(0)
+        w.render(img, QtCore.QPoint(), QtGui.QRegion(), QtWidgets.QWidget.RenderFlag(0))
+        return img
+    drawn = lambda img: sum(QtGui.QColor.fromRgba(img.pixel(i, j)).alpha() > 0
+                            for i in range(0, 640, 2) for j in range(80, 480, 2))
+    assert drawn(picture("--trail-alone")) < drawn(picture()) / 2
+    assert picture("--trail-alone", combo=False) == picture(combo=False)      # back once the combo has gone
+    assert drawn(picture("--trail-alone", "--trail-no-di")) > drawn(picture("--trail-alone")) and app
+
+
+def test_extra_settings_in_the_panel(monkeypatch):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    from PySide6 import QtWidgets
+    import panel
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    args = overlay.parse([])
+    box = panel.make_panel(args, lambda: None)
+    box.show()
+    ticks = [box.findChild(QtWidgets.QCheckBox, name) for name in ("trail_alone", "trail_no_di")]
+    assert not any(t.isVisible() or t.isChecked() for t in ticks)
+    box.findChild(QtWidgets.QCheckBox, "trail").setChecked(True)
+    for t in ticks:
+        assert t.isVisible()
+        t.setChecked(True)
+    assert args.trail_alone and args.trail_no_di and app
