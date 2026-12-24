@@ -75,9 +75,9 @@ With one character, early frames are red. With several, each takes its port colo
 ## Player Bubble
 
 A bubble around **you**, sized by how you actually play. Double-click `bubble.bat`, run
-`.\run.bat --display bubble`, or pick **Display > Player bubble** in the settings.
+`.\run.bat --display bubble`, or pick **Display > Player Bubble** in the settings.
 
-**Spacing habits** (default). The rings sit where your own decisions change. Look at which ring the
+**Spacing Habits** (default). The rings sit where your own decisions change. Look at which ring the
 opponent's chest is in:
 
 - **Red:** inside your commit line. More than half of what you start in neutral is an attack,
@@ -92,14 +92,14 @@ The top left corner adds, live:
   `FALCO shields: you usually attack more`. "No clear response" means your play did not measurably
   change after that option; "too few examples" means there were under 60 to go on.
 
-**When I decide** (`--bubble decide`). When you usually stop moving around and pick something: attack,
+**When I Decide** (`--bubble decide`). When you usually stop moving around and pick something: attack,
 jump, grab, shield or dodge. Red: you usually pick within 8 frames. Amber: within 15. Outside: you
 usually keep moving longer. The rings follow the moment: they grow and shrink with what the opponent is
 doing and whether the gap is closing, by amounts measured from your games. The text gives the typical
 wait and what you usually pick here. While you are already attacking, airborne or shielding there is
 nothing to decide, so the rings stay but nothing lights up. A patient player may have no red ring.
 
-**Reaction time** (`--bubble time`). How close the opponent can be before you cannot react, from
+**Reaction Time** (`--bubble time`). How close the opponent can be before you cannot react, from
 your reaction times and what they can do from their current state. Red: they can land something
 before even your quickest reactions. Amber: only your quickest would be in time.
 
@@ -162,7 +162,7 @@ that were out when it landed, in the attacker's port colour. The coloured line i
 the stun runs out (a line that stops while still yellow was hit with time to spare); tick **Show trajectory for No DI**
 (`--trail-no-di`) to add a faint line for where that hit would have sent them with neither. **Hide the heatmap
 while a combo is shown** (`--trail-alone`) clears the reach heatmap until the combo goes away; with **Keep for**
-on *until next* that is until the next match, so set a few seconds to get it back sooner. Hits count while the victim is still in hitstun or held in
+on *Until Next* that is until the next match, so set a few seconds to get it back sooner. Hits count while the victim is still in hitstun or held in
 a grab, and it takes two different moves. The last combo stays until the next one, or for a set number of
 seconds (`--trail-keep`).
 

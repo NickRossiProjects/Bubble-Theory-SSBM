@@ -104,13 +104,13 @@ def make_panel(args, on_close):
 
     top = QtWidgets.QFormLayout()
     column.addLayout(top)
-    choice("Display", "display", (("Reach heatmap", "heatmap"), ("Player bubble", "bubble"),
+    choice("Display", "display", (("Reach Heatmap", "heatmap"), ("Player Bubble", "bubble"),
                                   ("Both", "both")), top)
 
     # -- player bubble ---------------------------------------------------------
     ring = group("Player Bubble", "bubble_group")
-    choice("Shows", "bubble", (("Spacing habits", "habits"), ("When I decide", "decide"),
-                                 ("Reaction time", "time")), ring)
+    choice("Shows", "bubble", (("Spacing Habits", "habits"), ("When I Decide", "decide"),
+                                 ("Reaction Time", "time")), ring)
     known = bubble.players()
     names = [("Me" if k == bubble.ME else k, k) for k in known]
     first = group("First Player", "first_group", ring)
@@ -120,7 +120,7 @@ def make_panel(args, on_close):
     number("Quickest reactions (frames)", "react_first", 1, 60, form=first)
     second = group("Second Player", "second_group", ring)
     number("Port", "second", 0, 4, form=second)
-    content.findChild(QtWidgets.QSpinBox, "second").setSpecialValueText("off")
+    content.findChild(QtWidgets.QSpinBox, "second").setSpecialValueText("Off")
     choice("Player", "player2", names, second)
     times = QtWidgets.QLabel()                     # the second player's are only shown
     times.setObjectName("times2")
@@ -156,19 +156,9 @@ def make_panel(args, on_close):
 
     port_ticks("ports", "port", heat)
 
-    contrast = QtWidgets.QComboBox()
-    contrast.setObjectName("contrast")
-    contrast.addItems(["normal", "high", "bands"])
-    contrast.setCurrentText(args.contrast)
-    contrast.currentTextChanged.connect(lambda v: setattr(args, "contrast", v))
-    heat.addRow("Contrast", contrast)
+    choice("Contrast", "contrast", (("Normal", "normal"), ("High", "high"), ("Bands", "bands")), heat)
 
-    show = QtWidgets.QComboBox()
-    show.setObjectName("show")
-    show.addItems(["fill", "outline", "both"])
-    show.setCurrentText(args.show)
-    show.currentTextChanged.connect(lambda v: setattr(args, "show", v))
-    heat.addRow("Show", show)
+    choice("Show", "show", (("Fill", "fill"), ("Outline", "outline"), ("Both", "both")), heat)
     attacks = QtWidgets.QComboBox()
     attacks.setObjectName("attacks")
     for label, value in (("Both", "both"), ("Hitboxes", "hitboxes"), ("Grabs", "grabs")):
@@ -221,7 +211,7 @@ def make_panel(args, on_close):
     stunned.addRow(tick)
     number("Keep for (seconds)", "trail_keep", 0, 600, form=stunned)
     keep = content.findChild(QtWidgets.QSpinBox, "trail_keep")
-    keep.setSpecialValueText("until next")
+    keep.setSpecialValueText("Until Next")
     extras = []
     for name, text in (("trail_hitboxes", "Show Successful Hitboxes"),
                        ("trail_alone", "Hide the heatmap while a combo is shown"),
@@ -256,12 +246,7 @@ def make_panel(args, on_close):
     aspect.setEnabled(not args.auto_shape)
     auto.toggled.connect(toggle_auto)
 
-    cover = QtWidgets.QComboBox()
-    cover.setObjectName("cover")
-    cover.addItems(["game", "screen"])
-    cover.setCurrentText(args.cover)
-    cover.currentTextChanged.connect(lambda v: setattr(args, "cover", v))
-    sizing.addRow("Overlay covers", cover)
+    choice("Overlay covers", "cover", (("Game", "game"), ("Screen", "screen")), sizing)
     number("Window width (%)", "window_width", 25.0, 300.0, 0.5, form=sizing)
     number("Window height (%)", "window_height", 25.0, 300.0, 0.5, form=sizing)
     number("Window right (px)", "window_x", -4000, 4000, form=sizing)

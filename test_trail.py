@@ -200,7 +200,7 @@ def test_panel(monkeypatch):
     box = panel.make_panel(args, lambda: None)
     box.show()
     keep = box.findChild(QtWidgets.QSpinBox, "trail_keep")
-    assert not args.trail and not keep.isVisible() and keep.text() == "until next"
+    assert not args.trail and not keep.isVisible() and keep.text() == "Until Next"
     box.findChild(QtWidgets.QCheckBox, "trail").setChecked(True)
     keep.setValue(8)
     assert args.trail and keep.isVisible() and args.trail_keep == 8 and app

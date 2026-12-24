@@ -2,6 +2,7 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.25** Menu choices in the settings are capitalized.
 - **v33.24** The Moves list starts open.
 - **v33.23** Section titles in the settings are capitalized.
 - **v33.22** Heatmap edges stay smooth up to 10 frames ahead (was 8). Combo hitboxes are off by default, and clearer names

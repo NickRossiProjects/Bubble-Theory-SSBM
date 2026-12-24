@@ -801,3 +801,22 @@ def test_accepts_vanilla_and_training_mode_only():
     for bad in (disc(b"GALJ01"), disc(b"GALE01", 0)):
         with pytest.raises(SystemExit):
             overlay.check_game(bad)
+
+
+def test_menu_choices_are_capitalized_and_still_set_the_option():
+    from PySide6 import QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    args = overlay.parse(["--contrast", "bands", "--cover", "screen"])
+    w = panel.make_panel(args, lambda: None)
+    find = lambda name: w.findChild(QtWidgets.QComboBox, name)
+    assert find("contrast").currentText() == "Bands" and find("cover").currentText() == "Screen"
+    for name, choices in (("contrast", ("normal", "high", "bands")), ("show", ("fill", "outline", "both")),
+                          ("cover", ("game", "screen")), ("display", ("heatmap", "bubble", "both")),
+                          ("bubble", ("habits", "decide", "time")), ("attacks", ("both", "hitboxes", "grabs"))):
+        box = find(name)
+        assert all(word[0].isupper() for i in range(box.count()) for word in box.itemText(i).split())
+        seen = []
+        for i in reversed(range(box.count())):
+            box.setCurrentIndex(i)
+            seen.append(getattr(args, name))
+        assert sorted(seen) == sorted(choices) and app
