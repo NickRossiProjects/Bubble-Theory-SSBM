@@ -2,6 +2,8 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.31** The overlay finds the game picture inside Dolphin's window by itself, leaving out the toolbar and the replay
+  seek bar, so it needs no manual size. Stretched and 16:10 pictures are recognised.
 - **v33.30** When the game or Dolphin closes, the overlay stays open and waits for the next one, keeping your settings.
   Grab range is a softer, more see-through purple.
 - **v33.29** Character data. Dash attacks added for Jigglypuff, Luigi, Mario, Yoshi and Roy, and Roy's down air. Projectiles

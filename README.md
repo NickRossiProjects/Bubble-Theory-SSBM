@@ -20,8 +20,9 @@ You need Windows and Melee NTSC 1.02.
 Everything is set in the window that opens with it. Closing that window quits the overlay. If you close
 the game or Dolphin instead, the overlay waits for the next one and keeps your settings.
 
-If the drawing does not line up with the game, open **Picture > Window and Scaling**. For fullscreen windowed, press the
-**Fullscreen Windowed** button there. If it runs ahead of the game, raise **Delay**; if it trails, lower it.
+The overlay finds the game picture inside Dolphin's window by itself, whatever its size or shape, and follows it. If it
+is ever off, adjust it under **Picture > Window and Scaling**; **Reset Alignment** goes back to automatic. If it runs ahead
+of the game, raise **Delay**; if it trails, lower it.
 
 ## Reach heatmap
 

@@ -246,25 +246,28 @@ def make_panel(args, on_close):
     aspect.setEnabled(not args.auto_shape)
     auto.toggled.connect(toggle_auto)
 
-    choice("Overlay covers", "cover", (("Game", "game"), ("Screen", "screen")), sizing)
+    choice("Overlay covers", "cover", (("Game", "game"), ("Dolphin Window", "window"), ("Screen", "screen")), sizing)
     number("Window width (%)", "window_width", 25.0, 300.0, 0.5, form=sizing)
     number("Window height (%)", "window_height", 25.0, 300.0, 0.5, form=sizing)
     number("Window right (px)", "window_x", -4000, 4000, form=sizing)
     number("Window down (px)", "window_y", -4000, 4000, form=sizing)
-    full = QtWidgets.QPushButton("Fullscreen Windowed")
-    full.setObjectName("fullscreen_windowed")
-    full.setToolTip("Sets the height to 100% and the offset down to 0")
-
-    def fullscreen_windowed():
-        for name, value in (("window_height", 100), ("window_y", 0)):
-            sizing.parentWidget().findChild(QtWidgets.QAbstractSpinBox, name).setValue(value)
-
-    full.clicked.connect(lambda _=False: fullscreen_windowed())
-    sizing.addRow(full)
     number("Drawing scale", "scale", 0.3, 3.0, 0.01, form=sizing)
     number("Drawing stretch", "stretch", 0.3, 3.0, 0.01, form=sizing)
     number("Drawing right (%)", "shift_x", -100.0, 100.0, 0.5, form=sizing)
     number("Drawing down (%)", "shift_y", -100.0, 100.0, 0.5, form=sizing)
+    reset = QtWidgets.QPushButton("Reset Alignment")
+    reset.setObjectName("reset_alignment")
+    reset.setToolTip("Follows the game picture by itself again")
+
+    def reset_alignment():
+        for name, value in (("window_width", 100), ("window_height", 100), ("window_x", 0), ("window_y", 0),
+                            ("scale", 1), ("stretch", 1), ("shift_x", 0), ("shift_y", 0)):
+            panel.findChild(QtWidgets.QAbstractSpinBox, name).setValue(value)
+        panel.findChild(QtWidgets.QComboBox, "cover").setCurrentIndex(0)
+        auto.setChecked(True)
+
+    reset.clicked.connect(lambda _=False: reset_alignment())
+    sizing.addRow(reset)
     frame = QtWidgets.QCheckBox("Show alignment frame")
     frame.setObjectName("show_frame")
     frame.setChecked(args.show_frame)

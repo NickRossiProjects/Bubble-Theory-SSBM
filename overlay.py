@@ -51,6 +51,11 @@ def fit(width, height, aspect):
     return (width - w) / 2, (height - h) / 2, w, h
 
 
+def view_aspect(picture):
+    """The shape of what the game's camera sees. Only widescreen shows more; other shapes are the same view, stretched."""
+    return next((shape for shape in (73 / 60, 16 / 9) if abs(picture - shape) < 0.01), CAMERA_ASPECT)
+
+
 def adjust(rect, args):
     """Apply the manual size and position corrections to the detected picture."""
     x, y, w, h = rect
@@ -155,31 +160,105 @@ def grab(rect):
     return np.asarray(ImageGrab.grab((x, y, x + w, y + h), all_screens=True))
 
 
-def game_window_rect(pid):
-    """Windows only: screen rectangle (physical pixels) of Dolphin's game window."""
+def picture_panel(window, children):
+    """The part of Dolphin's window the game is drawn in: its biggest panel, or the window itself.
+
+    Slippi's replay Dolphin has a toolbar above the game and a seek bar below, all in one window.
+    window, children: (x, y, width, height).
+    """
+    inside = [c for c in children if c[2] > 200 and c[3] > 150 and c[2] * c[3] > 0.3 * window[2] * window[3]]
+    return max(inside, key=lambda c: c[2] * c[3]) if inside else window
+
+
+def game_window_rect(pid, whole=False):
+    """Windows only: screen rectangle (physical pixels) the game is drawn in, or with `whole` Dolphin's window."""
     import ctypes
     from ctypes import wintypes
-    user32 = ctypes.windll.user32
+    user32 = ctypes.WinDLL("user32")                       # our own copy, so the types below stay ours
+    kind = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    user32.EnumWindows.argtypes = [kind, wintypes.LPARAM]
+    user32.EnumChildWindows.argtypes = [wintypes.HWND, kind, wintypes.LPARAM]
+    for name in ("IsWindowVisible", "IsIconic"):
+        getattr(user32, name).argtypes = [wintypes.HWND]
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user32.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
+
+    def area(hwnd):
+        r, origin = wintypes.RECT(), wintypes.POINT(0, 0)
+        user32.GetClientRect(hwnd, ctypes.byref(r))
+        user32.ClientToScreen(hwnd, ctypes.byref(origin))
+        return origin.x, origin.y, r.right, r.bottom
+
     found = []
 
-    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    @kind
     def visit(hwnd, _):
         owner = wintypes.DWORD()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
         if owner.value == pid and user32.IsWindowVisible(hwnd) and not user32.IsIconic(hwnd):
             title = ctypes.create_unicode_buffer(256)
             user32.GetWindowTextW(hwnd, title, 256)
-            r, origin = wintypes.RECT(), wintypes.POINT(0, 0)
-            user32.GetClientRect(hwnd, ctypes.byref(r))
-            user32.ClientToScreen(hwnd, ctypes.byref(origin))
-            if r.right > 200 and r.bottom > 150:
+            rect = area(hwnd)
+            if rect[2] > 200 and rect[3] > 150:
                 # The render window's title has "|" separators; prefer it.
-                found.append(("|" in title.value, r.right * r.bottom,
-                              (origin.x, origin.y, r.right, r.bottom)))
+                found.append(("|" in title.value, rect[2] * rect[3], rect, hwnd))
         return True
 
     user32.EnumWindows(visit, 0)
-    return max(found)[2] if found else None
+    if not found:
+        return None
+    _, _, window, hwnd = max(found)
+    if whole:
+        return window
+    children = []
+
+    @kind
+    def look(child, _):
+        if user32.IsWindowVisible(child):
+            children.append(area(child))
+        return True
+
+    user32.EnumChildWindows(hwnd, look, 0)
+    return picture_panel(window, children)
+
+
+def try_window_finding():
+    """Windows only: build a window like Dolphin's, find the picture in it and measure its shape."""
+    from PySide6 import QtCore, QtGui, QtWidgets
+    app = QtWidgets.QApplication.instance()
+
+    class Picture(QtWidgets.QWidget):
+        def paintEvent(self, _):
+            p = QtGui.QPainter(self)
+            p.fillRect(self.rect(), QtGui.QColor(0, 0, 0))
+            p.fillRect(QtCore.QRectF(*fit(self.width(), self.height(), 73 / 60)), QtGui.QColor(90, 140, 200))
+
+    window = QtWidgets.QWidget(None, QtCore.Qt.WindowStaysOnTopHint)
+    window.setWindowTitle("Pretend Dolphin | game")
+    column = QtWidgets.QVBoxLayout(window)
+    column.setContentsMargins(0, 0, 0, 0)
+    column.setSpacing(0)
+    parts = [QtWidgets.QLabel("toolbar"), Picture(), QtWidgets.QLabel("seek bar")]
+    for part, height in zip(parts, (40, 0, 55)):
+        part.setAttribute(QtCore.Qt.WA_NativeWindow)
+        if height:
+            part.setFixedHeight(height)
+        column.addWidget(part, 0 if height else 1)
+    window.resize(800, 560)
+    window.show()
+    until = time.monotonic() + 2
+    while time.monotonic() < until:
+        app.processEvents()
+    ratio = window.devicePixelRatioF()
+    corner = parts[1].mapToGlobal(QtCore.QPoint(0, 0))
+    want = [corner.x() * ratio, corner.y() * ratio, parts[1].width() * ratio, parts[1].height() * ratio]
+    found, whole = game_window_rect(os.getpid()), game_window_rect(os.getpid(), whole=True)
+    placed = bool(found) and all(abs(a - b) <= 2 for a, b in zip(found, want)) and whole[3] > found[3] + 80
+    shape = align.detect_shape(grab(found)) if found else None
+    window.close()
+    return placed, shape == 73 / 60
 
 
 class Bubble:
@@ -581,7 +660,7 @@ def make_widget(source, args, pid=None):
             if args.rect:
                 self.setGeometry(*window_rect(args.rect, args))
                 return
-            base = game_window_rect(pid)
+            base = game_window_rect(pid, whole=args.cover == "window")
             if base and args.cover == "screen":
                 base = screen_rect(base)
             if not base:
@@ -623,9 +702,7 @@ def make_widget(source, args, pid=None):
                 return
             cam, layers = self.frame
             x, y, pw, ph = adjust(fit(self.width(), self.height(), args.picture_aspect), args)
-            camera_aspect = args.camera_aspect or args.picture_aspect
-            if not args.camera_aspect and abs(args.picture_aspect - 4 / 3) < 0.01:
-                camera_aspect = CAMERA_ASPECT          # 4:3 is the same view, stretched
+            camera_aspect = args.camera_aspect or view_aspect(args.picture_aspect)
             painter = QtGui.QPainter(self)
             if args.show_frame:            # where the overlay thinks the game picture is
                 painter.setPen(QtGui.QPen(QtGui.QColor(0, 255, 0), 3))
@@ -859,14 +936,12 @@ def parse(argv=None):
     ap.add_argument("--shift-x", type=float, default=0.0, help="move right, percent of width")
     ap.add_argument("--shift-y", type=float, default=0.0, help="move down, percent of height")
     ap.add_argument("--show-frame", action="store_true", help="outline the assumed game picture")
-    ap.add_argument("--cover", choices=("game", "screen"), default="game",
-                    help="size the overlay to Dolphin's window, or to the whole monitor")
+    ap.add_argument("--cover", choices=("game", "window", "screen"), default="game",
+                    help="follow the game picture, Dolphin's whole window with its bars, or the whole monitor")
     ap.add_argument("--window-width", type=float, default=100, help="overlay width, percent")
-    ap.add_argument("--window-height", type=float, default=90.6,
-                    help="overlay height, percent (default 90.6; use 100 for fullscreen windowed)")
+    ap.add_argument("--window-height", type=float, default=100, help="overlay height, percent")
     ap.add_argument("--window-x", type=int, default=0, help="move the overlay right, pixels")
-    ap.add_argument("--window-y", type=int, default=-5,
-                    help="move the overlay down, pixels (default -5; use 0 for fullscreen windowed)")
+    ap.add_argument("--window-y", type=int, default=0, help="move the overlay down, pixels")
     ap.add_argument("--rect", type=lambda s: [int(v) for v in s.split(",")],
                     help="x,y,width,height of the game picture (needed outside Windows)")
     args = ap.parse_args(argv)
@@ -948,6 +1023,8 @@ def self_test(out):
     from PIL import ImageGrab                                          # used to find the picture's shape
     parts = {"heatmap": bool(image.any()), "panel": True, "memory reader": not dme.is_hooked(),
              "screen": callable(ImageGrab.grab)}
+    if sys.platform == "win32":
+        parts["window finder"], parts["picture shape"] = try_window_finding()
     with open(out, "w", encoding="utf-8") as f:
         f.write(f"Bubble Theory v{common.VERSION}: " + ", ".join(f"{k} {'ok' if v else 'FAILED'}"
                                                                 for k, v in parts.items()) + "\n")
@@ -956,12 +1033,12 @@ def self_test(out):
 
 def main():
     args = parse()
+    if sys.platform == "win32":
+        use_real_pixels()
     if args.self_test:
         raise SystemExit(0 if self_test(args.self_test) else 1)
     if sys.platform != "win32" and not (args.rect or args.check):
         raise SystemExit("Outside Windows, pass --rect x,y,width,height")
-    if sys.platform == "win32":
-        use_real_pixels()
     print(f"Bubble Theory v{common.VERSION}")
     if args.check:
         pid, game = connect()

@@ -638,14 +638,36 @@ def test_every_listed_special_has_data_and_a_toggle(char):
         assert moves.move_key(char, chain) in moves.MOVE_KEYS, chain
 
 
-def test_fullscreen_windowed_button():
+def test_reset_alignment_button():
     from PySide6 import QtWidgets
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    args = overlay.parse([])
+    args = overlay.parse(["--window-height", "90.6", "--window-y", "-5", "--scale", "1.1", "--cover", "window",
+                          "--picture-aspect", "1.5"])
     window = panel.make_panel(args, lambda: None)
-    assert args.window_height == 90.6 and args.window_y == -5          # sized for a normal window
-    window.findChild(QtWidgets.QPushButton, "fullscreen_windowed").click()
-    assert args.window_height == 100 and args.window_y == 0
+    window.findChild(QtWidgets.QPushButton, "reset_alignment").click()
+    plain = overlay.parse([])
+    for name in ("window_width", "window_height", "window_x", "window_y", "scale", "stretch", "cover", "auto_shape"):
+        assert getattr(args, name) == getattr(plain, name), name
+    assert overlay.window_rect((100, 200, 800, 600), plain) == (100, 200, 800, 600) and app
+
+
+def test_the_picture_is_found_inside_dolphins_window():
+    window = (100, 50, 1200, 1000)
+    toolbar, game, seek = (100, 50, 1200, 45), (100, 95, 1200, 880), (100, 975, 1200, 75)
+    assert overlay.picture_panel(window, [toolbar, game, seek]) == game
+    assert overlay.picture_panel(window, []) == window                # the plain game window has no parts
+    assert overlay.picture_panel(window, [toolbar, seek]) == window
+    assert overlay.picture_panel(window, [game, (110, 100, 300, 200)]) == game
+
+
+def test_stretched_picture_and_the_cameras_view():
+    import align
+    pixels = np.full((500, 1100, 3), 120, np.uint8)
+    assert align.detect_shape(pixels) == 2.2                          # no bars: stretched to the window
+    pixels[:, :40] = pixels[:, -40:] = 0                            # bars, but no known shape
+    assert align.detect_shape(pixels) is None
+    assert overlay.view_aspect(73 / 60) == 73 / 60 and overlay.view_aspect(16 / 9) == 16 / 9
+    assert overlay.view_aspect(4 / 3) == overlay.view_aspect(2.2) == overlay.CAMERA_ASPECT
 
 
 @pytest.mark.parametrize("state", [369, 370, 371, 372])
@@ -811,7 +833,7 @@ def test_menu_choices_are_capitalized_and_still_set_the_option():
     find = lambda name: w.findChild(QtWidgets.QComboBox, name)
     assert find("contrast").currentText() == "Bands" and find("cover").currentText() == "Screen"
     for name, choices in (("contrast", ("normal", "high", "bands")), ("show", ("fill", "outline", "both")),
-                          ("cover", ("game", "screen")), ("display", ("heatmap", "bubble", "both")),
+                          ("cover", ("game", "window", "screen")), ("display", ("heatmap", "bubble", "both")),
                           ("bubble", ("habits", "decide", "time")), ("attacks", ("both", "hitboxes", "grabs"))):
         box = find(name)
         assert all(word[0].isupper() for i in range(box.count()) for word in box.itemText(i).split())
