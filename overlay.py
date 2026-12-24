@@ -24,6 +24,7 @@ import memory
 import panel
 import reach
 import stats
+import trail
 
 CAMERA_ASPECT = 1.2173333          # the game camera's own aspect ratio
 
@@ -335,6 +336,7 @@ class Source:
         self.falling = {}                       # projectile -> (time, speed, gravity)
         self.lines = []                         # DI paths: [(kind, world points)]
         self.marks = []                         # (position, collision box) in hitstun
+        self.trail = trail.Trail()              # true combos that happened
         self.contacts = {}                      # attacker -> (move, its frame when it last connected)
         self.verdicts = {}                      # stunned character -> (verdict, words)
         self.stuns = []                         # (port, player, frames left, kind)
@@ -351,13 +353,13 @@ class Source:
         if g.mode() not in memory.OFFLINE_MODES:
             return None
         cam = g.camera()
-        players, launches = [], {}
+        players, launches, boxes = [], {}, {}
         live = {}
         # The bubble needs both players, so the port ticks only choose whose heatmap is drawn.
         shown = set(self.args.ports)
         a = self.args
         flying = set(a.di_ports) if a.di_lines else set()
-        only_ticked = a.display == "heatmap" and not (a.stun or a.combo)
+        only_ticked = a.display == "heatmap" and not (a.stun or a.combo or a.trail)
         for port in sorted(shown | flying if only_ticked else {1, 2, 3, 4}):
             p = g.player(port)
             if p and p.character in stats.CHARACTERS:
@@ -370,11 +372,15 @@ class Source:
                     values = g.stats_at(g.fighter(port, follower=True))
                     players.append(((port, 1), nana, values, (), self.edges(port, nana, True),
                                     g.shield_stun(port, True)))
-                launch = g.launch(port) if a.combo or port in flying else None
+                launch = g.launch(port) if a.combo or a.trail or port in flying else None
                 if launch:
                     launches[port] = launch
+                if a.trail:
+                    boxes[port, 0] = g.hitboxes(port)
+                    if nana:
+                        boxes[port, 1] = g.hitboxes(port, follower=True)
         self.falling = live
-        return (cam, players, launches) if cam and players else None
+        return (cam, players, launches, boxes) if cam and players else None
 
     def edges(self, port, p, follower=False):
         """The surface underfoot, relative to the character."""
@@ -482,10 +488,14 @@ class Source:
 
     def delayed(self, now, read_at):
         """The newest reading that is at least `delay` game frames old."""
+        if self.args.trail and not self.history:
+            self.trail.update(read_at, *now[1:])
         self.history.append((read_at, now))
         cutoff = read_at - self.args.delay / 60
         while len(self.history) > 1 and self.history[1][0] <= cutoff:
             self.history.popleft()
+            if self.args.trail:              # every reading, so that no hit is missed
+                self.trail.update(self.history[0][0], *self.history[0][1][1:])
         return self.history[0][1]
 
     def next(self):
@@ -494,10 +504,13 @@ class Source:
             self.history.clear()
             self.drawn, self.job, self.checking, self.lines, self.marks = [], None, None, [], []
             self.stuns, self.verdicts = [], {}
+            self.trail.reset()
             self.one.clear()
             self.two.clear()
             return None
-        cam, players, launches = self.delayed(now, time.monotonic())
+        cam, players, launches, _ = self.delayed(now, time.monotonic())
+        if not self.args.trail:
+            self.trail.reset()
         flying = [l for port, l in launches.items() if self.args.di_lines and port in self.args.di_ports]
         self.lines = [line for launch in flying for line in di.paths(launch)]
         self.marks = [((l.x, l.y), di.box(l)) for l in flying]
@@ -653,6 +666,46 @@ def make_widget(source, args, pid=None):
                     for tint, thick in (((0, 0, 0, 150), 5), (colours[i], 2 + 2 * (state == i))):
                         painter.setPen(QtGui.QPen(QtGui.QColor(*tint), thick, line))
                         painter.drawPath(paths[i])
+            place = lambda points: [QtCore.QPointF(*c) for c in project(
+                cam, [(px, py, 0) for px, py in points], camera_aspect) * (pw, ph) + (x, y)]
+            for done in source.trail.current(time.monotonic(), args.trail_keep):
+                for hit in done.hits:           # white dashes: no DI. Pink: where they really went.
+                    for points, tint, style in ((hit.plain, common.DI_COLOURS["none"], QtCore.Qt.DashLine),
+                                                (hit.path, common.DI_COLOURS["path"], QtCore.Qt.SolidLine)):
+                        if len(points) > 1:
+                            line = QtGui.QPolygonF(place(points))
+                            for colour, thick, how in (((0, 0, 0, 160), 5, QtCore.Qt.SolidLine), (tint, 2.5, style)):
+                                painter.setPen(QtGui.QPen(QtGui.QColor(*colour), thick, how))
+                                painter.drawPolyline(line)
+                named, taken = set(), []
+                for hit in done.hits:
+                    tint = QtGui.QColor(*common.PORT_COLOURS[hit.port])
+                    soft = QtGui.QColor(tint)
+                    soft.setAlpha(45)
+                    for cx, cy, r in hit.circles:
+                        middle, side = place([(cx, cy), (cx + r, cy)])
+                        size = abs(side.x() - middle.x())
+                        painter.setBrush(soft)
+                        painter.setPen(QtGui.QPen(tint, 2))
+                        painter.drawEllipse(middle, size, size)
+                    painter.setBrush(QtGui.QColor(255, 255, 255))
+                    painter.setPen(QtGui.QPen(QtGui.QColor(0, 0, 0), 2))
+                    dot, = place(hit.path[:1])
+                    painter.drawEllipse(dot, 4, 4)
+                    painter.setBrush(QtCore.Qt.NoBrush)
+                    if hit.number in named:     # later hits of the same move
+                        continue
+                    named.add(hit.number)
+                    font = QtGui.QFont(painter.font())
+                    font.setBold(True)
+                    font.setPixelSize(max(11, int(ph * 0.022)))
+                    text = QtGui.QPainterPath()
+                    text.addText(dot + QtCore.QPointF(9, font.pixelSize() * 1.3), font, f"{hit.number} {hit.name}")
+                    while any(text.boundingRect().intersects(other) for other in taken):
+                        text.translate(0, font.pixelSize() * 0.4)
+                    taken.append(text.boundingRect().adjusted(-3, -3, 3, 3))
+                    painter.strokePath(text, QtGui.QPen(QtGui.QColor(0, 0, 0), 4))
+                    painter.fillPath(text, QtGui.QColor(255, 255, 255))
             for kind, points in source.lines:
                 world = [(px, py, 0) for px, py in points]
                 flat = project(cam, world, camera_aspect) * (pw, ph) + (x, y)

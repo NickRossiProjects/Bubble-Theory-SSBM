@@ -152,6 +152,13 @@ simple upright shape, does not predict SDI or platforms, and takes grounded char
 Landing ends the check, since they can tech. The **Moves counted** settings apply, so you can ask about
 aerials only, or leave out a move you would not use.
 
+**Leave true combos on screen** (`--trail`) records combos that really happened and leaves them on the stage,
+following the camera. Each hit shows the hitboxes that were out when it landed, in the attacker's port colour,
+with its number and name. The pink line is where the victim really went, SDI and DI included; the white dashes
+are where that hit would have sent them without either. Hits count while the victim is still in hitstun or held in
+a grab, and it takes two different moves. The last combo stays until the next one, or for a set number of
+seconds (`--trail-keep`).
+
 ## How to read it
 
 Each path is one movement (walk, dash, wavedash, jump, double jump, fast fall, drop, ledge option)

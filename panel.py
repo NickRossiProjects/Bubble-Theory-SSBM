@@ -214,6 +214,15 @@ def make_panel(args, on_close):
     note.setWordWrap(True)
     stunned.addRow(note)
 
+    tick = QtWidgets.QCheckBox("Leave true combos on screen")
+    tick.setObjectName("trail")
+    tick.setChecked(args.trail)
+    tick.toggled.connect(lambda v: setattr(args, "trail", v))
+    stunned.addRow(tick)
+    number("Keep for (seconds)", "trail_keep", 0, 600, form=stunned)
+    keep = content.findChild(QtWidgets.QSpinBox, "trail_keep")
+    keep.setSpecialValueText("until next")
+
     # -- picture -----------------------------------------------------------------
     picture = group("Picture", "picture_group")
     number("Opacity", "alpha", 0, 255, 10, form=picture)
@@ -356,6 +365,7 @@ def make_panel(args, on_close):
         named(QtWidgets.QGroupBox, "heatmap_group").setVisible(args.display != "bubble")
         named(QtWidgets.QGroupBox, "counted_group").setVisible(args.display != "bubble" or timed or args.combo)
         stunned.setRowVisible(note, args.combo)
+        stunned.setRowVisible(keep, args.trail)
         for name in ("react", "react_first"):
             first.setRowVisible(named(QtWidgets.QSpinBox, name), timed)
         on = args.second not in (0, args.me)
@@ -368,7 +378,8 @@ def make_panel(args, on_close):
 
     for name in ("display", "bubble", "player2"):
         content.findChild(QtWidgets.QComboBox, name).currentIndexChanged.connect(show_relevant)
-    content.findChild(QtWidgets.QCheckBox, "combo").toggled.connect(show_relevant)
+    for name in ("combo", "trail"):
+        content.findChild(QtWidgets.QCheckBox, name).toggled.connect(show_relevant)
     for name in ("me", "second"):
         content.findChild(QtWidgets.QSpinBox, name).valueChanged.connect(show_relevant)
     show_relevant()

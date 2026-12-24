@@ -24,6 +24,7 @@ ITEM_LISTS = 0x804D782C           # pointer to the game's object lists
 ITEM_LIST = 9                     # which of them holds items
 HITBOXES, HITBOX_SIZE = 0x5D4, 0x13C    # an item's four hitboxes
 STAGE_POINTS, STAGE_LINES = 0x804D64B8, 0x804D64BC   # pointers to the stage collision
+FIGHTER_HITBOXES, FIGHTER_HITBOX_SIZE = 0x914, 0x138    # the same layout as an item's, packed tighter
 FLOOR_LINE = 0x83C                # fighter: the line last stood on
 LINE_ENABLED, LINE_HIDDEN = 1 << 16, 1 << 18
 COMMON = 0x804D6554               # pointer to the game's shared physics constants
@@ -211,6 +212,20 @@ class Melee:
             edges.append(point(inner, end)[0])
         left, right = edges
         return (left, right) if left < right else None
+
+    def hitboxes(self, port, follower=False):
+        """A fighter's hitboxes that are out right now, in stage coordinates: ((x, y, radius), ...)."""
+        fp = self.fighter(port, follower)
+        if fp is None:
+            return ()
+        out, (cx, cy) = [], self.floats(fp + 0xB0, 2)
+        for k in range(4):
+            box = fp + FIGHTER_HITBOXES + k * FIGHTER_HITBOX_SIZE
+            if 0 < self.u32(box) <= 4:
+                (radius,), (x, y) = self.floats(box + 0x1C), self.floats(box + 0x4C, 2)
+                if 0 < radius < 60 and abs(x - cx) < 100 and abs(y - cy) < 100:
+                    out.append((x, y, radius))
+        return tuple(out)
 
     def projectiles(self, port):
         """This port's items that can hit right now.
