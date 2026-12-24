@@ -54,7 +54,7 @@ closing it quits the overlay.
 
 `--disable` names: dash wavedash shorthop fullhop doublejump fastfall platformdrop ledge specials landinglag shield shieldstun float
 
-**DI lines** (tick the box or use `--di-lines`) show where a character in hitstun will travel.
+**DI Lines** (tick the box or use `--di-lines`) show where a character in hitstun will travel.
 Paused during hitlag: white is no DI, the two cyan lines are the strongest DI either way, and
 yellow is the stick as it was held on that frame. After hitlag, DI is already decided and there is
 one line, coloured by the stun left: yellow for 30 frames or more, pink around 15, violet as it runs
@@ -72,7 +72,7 @@ With one character, early frames are red. With several, each takes its port colo
 
 `live.py` draws the same thing in its own window, e.g. `python live.py --replay game.slp --contrast bands`.
 
-## Player bubble
+## Player Bubble
 
 A bubble around **you**, sized by how you actually play. Double-click `bubble.bat`, run
 `.\run.bat --display bubble`, or pick **Display > Player bubble** in the settings.
@@ -118,22 +118,22 @@ without enough games borrows the habits of the one you have most data for, and s
 | `--player2 ABCD#123` | whose data shapes the second bubble | the other measured player |
 | `--react 20` `--react-first 15` | your typical and quickest reaction, for `time` | measured |
 
-**Two at once.** Set **Port** and **Player** under **Second player**. Each bubble then takes its
+**Two at once.** Set **Port** and **Player** under **Second Player**. Each bubble then takes its
 port's colour: a solid ring for the inner range, a dashed one for the outer. The part the other player
 is standing in is brighter, and the text lines start with the port. The two reaction frame settings
 apply to the first bubble; the second uses its player's measured times.
 
 **Other players.** Run the Bubble Theory SLP Analyzer with their connect code (`.\run.bat --code ABCD#123`) and restart the
-overlay. Then set **Port** and **Player** under **First player** to put the bubble on them. Their data comes only from
+overlay. Then set **Port** and **Player** under **First Player** to put the bubble on them. Their data comes only from
 games in your replay folder. If only their typical reaction could be measured, the quickest is taken
 as 5 frames less.
 
 Habits describe neutral, on the ground, averaged over every opponent. They say what you tend to do,
 not what is right. In doubles the bubble follows whoever is closest, teammates included.
 
-## Stun and combos
+## Stun and Combos
 
-Two options in **Stun and combos** in the settings, or `--stun` and `--combo`:
+Two options in **Stun and Combos** in the settings, or `--stun` and `--combo`:
 
 - **Frames of stun left** puts a number over anyone in hitstun or shieldstun: the frames until they can
   act, hitlag included. A hit on or before that frame is a true follow-up.
@@ -146,14 +146,14 @@ Two options in **Stun and combos** in the settings, or `--stun` and `--combo`:
     they react badly.
   - Only a new hit counts: the rest of a hitbox that already connected does not, but each kick of a
     drill does. Anything more than 10 frames after the stun is *out of reach*.
-  - Only moves ticked in **Moves counted** are considered. Untick Neutral special to leave out Fox's laser, which does
+  - Only moves ticked in **Moves Counted** are considered. Untick Neutral special to leave out Fox's laser, which does
     not stun, both in flight and not yet fired. The tick covers every character's.
   - On shield: *no gap*, or how late the next hit is.
 
 DI is still open during hitlag, so the check covers no DI and full DI both ways. After hitlag it is
 settled and the answer firms up. It is an estimate: it assumes a perfect follow-up, treats the body as a
 simple upright shape, does not predict SDI or platforms, and takes grounded characters to stay put.
-Landing ends the check, since they can tech. The **Moves counted** settings apply, so you can ask about
+Landing ends the check, since they can tech. The **Moves Counted** settings apply, so you can ask about
 aerials only, or leave out a move you would not use.
 
 **Leave true combos on screen** (`--trail`) records combos that really happened and leaves them on the stage,

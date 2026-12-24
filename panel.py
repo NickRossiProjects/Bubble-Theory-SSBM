@@ -108,17 +108,17 @@ def make_panel(args, on_close):
                                   ("Both", "both")), top)
 
     # -- player bubble ---------------------------------------------------------
-    ring = group("Player bubble", "bubble_group")
+    ring = group("Player Bubble", "bubble_group")
     choice("Shows", "bubble", (("Spacing habits", "habits"), ("When I decide", "decide"),
                                  ("Reaction time", "time")), ring)
     known = bubble.players()
     names = [("Me" if k == bubble.ME else k, k) for k in known]
-    first = group("First player", "first_group", ring)
+    first = group("First Player", "first_group", ring)
     number("Port", "me", 1, 4, form=first)
     choice("Player", "player", names, first)
     number("Typical reaction (frames)", "react", 1, 60, form=first)
     number("Quickest reactions (frames)", "react_first", 1, 60, form=first)
-    second = group("Second player", "second_group", ring)
+    second = group("Second Player", "second_group", ring)
     number("Port", "second", 0, 4, form=second)
     content.findChild(QtWidgets.QSpinBox, "second").setSpecialValueText("off")
     choice("Player", "player2", names, second)
@@ -181,17 +181,17 @@ def make_panel(args, on_close):
     grabs.setChecked(args.grab_colour)
     grabs.toggled.connect(lambda v: setattr(args, "grab_colour", v))
     heat.addRow(grabs)
-    detail = section("Outline and pixel size", "detail", QtWidgets.QFormLayout, heat)
+    detail = section("Outline and Pixel Size", "detail", QtWidgets.QFormLayout, heat)
     number("Outline width", "outline_width", 1, 12, form=detail)
     number("Outline pixel size", "outline_cell", 0.1, 3.0, 0.05, form=detail)
     number("Pixel size", "cell", 0.15, 3.0, 0.05, form=detail)
 
     # -- what counts as reach, for the heatmap and the reaction time bubble ------
-    counted = group("Moves counted", "counted_group")
+    counted = group("Moves Counted", "counted_group")
     counted.addRow("Attacks", attacks)
 
     # -- DI lines ----------------------------------------------------------------
-    di_group = group("DI lines", "di_group")
+    di_group = group("DI Lines", "di_group")
 
     lines = QtWidgets.QCheckBox("Show in hitstun")
     lines.setObjectName("di_lines")
@@ -202,14 +202,14 @@ def make_panel(args, on_close):
     number("Mark every (frames)", "di_step", 0, 60, form=di_group)
 
     # -- stun --------------------------------------------------------------------
-    stunned = group("Stun and combos", "stun_group")
+    stunned = group("Stun and Combos", "stun_group")
     for name, text in (("stun", "Frames of stun left"), ("combo", "Can a follow-up hit in time?")):
         tick = QtWidgets.QCheckBox(text)
         tick.setObjectName(name)
         tick.setChecked(getattr(args, name))
         tick.toggled.connect(lambda v, name=name: setattr(args, name, v))
         stunned.addRow(tick)
-    note = QtWidgets.QLabel("Follow-ups use the moves ticked in Moves counted.")
+    note = QtWidgets.QLabel("Follow-ups use the moves ticked in Moves Counted.")
     note.setObjectName("combo_note")
     note.setWordWrap(True)
     stunned.addRow(note)
@@ -237,7 +237,7 @@ def make_panel(args, on_close):
     picture = group("Picture", "picture_group")
     number("Opacity", "alpha", 0, 255, 10, form=picture)
     number("Delay (frames)", "delay", 0, 10, form=picture)
-    sizing = section("Window and scaling", "sizing", QtWidgets.QFormLayout, picture)
+    sizing = section("Window and Scaling", "sizing", QtWidgets.QFormLayout, picture)
     auto = QtWidgets.QCheckBox("Detect picture shape")
     auto.setObjectName("auto_shape")
     auto.setChecked(args.auto_shape)
@@ -354,7 +354,7 @@ def make_panel(args, on_close):
     both.addStretch()
     move_list.insertLayout(0, both)
 
-    movement = section("Movement options", "movement", QtWidgets.QVBoxLayout, counted)
+    movement = section("Movement Options", "movement", QtWidgets.QVBoxLayout, counted)
     def toggle_option(option, on):
         off.discard(option) if on else off.add(option)
         args.disable = sorted(off)
