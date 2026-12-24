@@ -2,6 +2,8 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.38** "Reaction or Read?" labels only attacks that threatened you, from their real hitboxes, facing and movement, and
+  says whether each would have hit. Needs SLP Analyzer 1.14 for the usual share.
 - **v33.37** "Play Style": labels each attack as walling, running in, up close, bait and punish or whiff punish, and shows
   the mix this game next to the usual one, for one or both players. Needs SLP Analyzer 1.13 for the usual mix.
 - **v33.36** "Reaction or Read?" appears far more often: it counts attacks, grabs, shields, jumps and dodges, on the ground

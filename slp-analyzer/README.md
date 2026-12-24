@@ -74,7 +74,9 @@ limits are the distances where hits stop being 10 points more common than punish
 at all. A distance is shown only if it turns up in at least 9 of 10 resamplings of your games. Moves are ranked by hits minus
 punishes at that distance, with small samples pulled towards your average.
 
-"Reaction or read?" counts how soon you attack, grab, shield, jump or dodge after their attack begins. Sooner than your quickest reaction, it cannot have
+"Reaction or read?" counts how soon you attack, grab, shield, jump or dodge after their attack begins. Only attacks
+whose hitbox comes within 10 units of where you were standing are counted; if they are hit out of it, the rest of the move is
+assumed to come out where they were. Sooner than your quickest reaction, it cannot have
 been a reaction. Later, it may have been one, or a plan you were going to carry out anyway.
 
 ## How "play style" works

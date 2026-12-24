@@ -332,18 +332,19 @@ def test_move_names():
     assert bubble.move_name(FOX, "nair") == "neutral air"
 
 
-def story(steps, gap=20.0, start=100):
-    """Play (frames, my action, their action) steps; what the tracker recorded."""
+def story(steps, gap=16.0, start=100, facing=False):
+    """Play (frames, my action, their action) steps, then let everything finish; what the tracker recorded."""
     a, now, was = answers.Answers(), start, [None, None]
     frame = [0, 0]
-    for length, *acts in steps:
+    for length, *acts in [*steps, (30, None, None)]:
         for _ in range(length):
             now += 1
             for i, act in enumerate(acts):
+                act = was[i] if act is None else act
                 frame[i] = frame[i] + 1 if act == was[i] else 1
                 was[i] = act
-            me, foe = (player(c, act, x=x, action_frame=f, ground=not 65 <= act <= 69)
-                       for c, act, x, f in ((FOX, acts[0], 0.0, frame[0]), (FALCO, acts[1], gap, frame[1])))
+            me, foe = (player(c, act, x=x, action_frame=f, ground=not 65 <= act <= 69, facing=face)
+                       for c, act, x, f, face in ((FOX, was[0], 0.0, frame[0], True), (FALCO, was[1], gap, frame[1], facing)))
             a.update(now / 60, now, me, {(2, 0): foe})
     return a
 
@@ -351,7 +352,8 @@ def story(steps, gap=20.0, start=100):
 def test_answers_are_timed():
     stand, tilt, squat, nair = 14, 57, 24, 65
     read = story([(20, stand, stand), (4, stand, tilt), (10, tilt, tilt)])
-    assert list(read.recent) == [4] and read.last[1:] == (4, "dtilt", "attack") and read.shown(134 / 60) and not read.shown(9999)
+    assert list(read.recent) == [4] and (read.last[2].move, read.last[2].did) == ("dtilt", "attack")
+    assert read.shown(read.last[0] + 1) and not read.shown(9999)
     assert list(story([(20, stand, stand), (18, stand, tilt), (10, tilt, tilt)]).recent) == [18]
     # an aerial counts from the jump, because that is when it was decided
     assert list(story([(20, stand, stand), (16, stand, tilt), (3, squat, tilt), (5, nair, tilt)]).recent) == [16]
@@ -361,17 +363,44 @@ def test_answers_are_timed():
 def test_every_kind_of_answer_counts():
     for act, did in ((179, "shield"), (24, "jump"), (212, "grab"), (235, "dodge")):
         a = story([(20, 14, 14), (6, 14, 57), (3, act, 57)])
-        assert a.last[1:] == (6, "dtilt", did)
+        assert list(a.recent) == [6] and a.last[2].did == did
     into = story([(20, 14, 14), (6, 14, 57), (3, 24, 57), (3, 65, 57)])
-    assert list(into.recent) == [6] and into.last[3] == "attack"          # one answer, not a jump and an attack
+    assert list(into.recent) == [6] and into.last[2].did == "attack"      # one answer, not a jump and an attack
     # they attack while I am already in the air: the aerial counts from its own start
     assert list(story([(20, 14, 14), (3, 24, 14), (4, 25, 14), (5, 25, 57), (5, 65, 57)]).recent) == [5]
+
+
+def test_only_attacks_that_threaten_count():
+    steps = [(20, 14, 14), (4, 14, 57), (9, 57, 57)]
+    hit, near, far, away = (story(steps, **kw) for kw in ({"gap": 14}, {"gap": 28}, {"gap": 45}, {"gap": 28, "facing": True}))
+    assert hit.last[2].verdict() is True and list(hit.recent) == [4]
+    assert near.last[2].verdict() is False and 0 < near.last[2].gap <= 10
+    assert not far.recent and not away.recent                                 # out of reach, and facing the other way
+
+
+def test_an_attack_i_stopped_still_threatened():
+    """Hit out of it before the hitbox came out: the rest of the move counts from there."""
+    a = story([(20, 14, 14), (2, 14, 57), (2, 57, 57), (20, 57, 76)], gap=14)
+    assert list(a.recent) == [2] and a.last[2].verdict() is True
+    assert not story([(20, 14, 14), (2, 14, 57), (2, 57, 57), (20, 57, 14)], gap=14).recent       # gone, nothing came of it
+
+
+def test_the_label_waits_for_the_hitbox():
+    a = answers.Answers()
+    said = []
+    for f in range(1, 40):
+        me = player(FOX, 179 if f >= 14 else 14, action_frame=max(f - 13, 1))
+        foe = player(FALCO, 57 if f >= 11 else 14, x=14.0, action_frame=max(f - 10, 1), facing=False)
+        said.append(a.update(f / 60, 200 + f, me, {(2, 0): foe}))
+    first = answers.reach.move_arrays(FALCO, 57)
+    out = int(first[0][first[6].any(1)][0])                                    # the frame their hitbox comes out
+    assert said.count(True) == 1 and said.index(True) + 1 == 10 + out and list(a.recent) == [3]
 
 
 def test_what_is_not_an_answer():
     stand, tilt, hurt, dash, laser = 14, 57, 76, 20, 341
     calm = (20, stand, stand)
-    assert not story([calm, (4, stand, tilt), (9, tilt, tilt)], gap=60).recent                  # too far away
+    assert story([calm, (4, stand, tilt), (9, tilt, tilt)]).recent
     assert not story([calm, (4, stand, tilt), (3, hurt, tilt), (9, tilt, tilt)]).recent         # I was hit first
     assert not story([calm, (3, tilt, stand), (9, tilt, tilt), (5, stand, tilt)]).recent         # I was already attacking
     assert not story([calm, (20, stand, tilt), (40, dash, stand), (9, tilt, stand)]).recent      # only moved about, then far too late
@@ -379,22 +408,24 @@ def test_what_is_not_an_answer():
 
 
 def test_landing_from_an_aerial_is_not_a_second_attack():
-    a = story([(20, 14, 14), (12, 14, 67), (6, 14, 72), (10, 57, 72)])
-    assert list(a.recent) == [18]                      # from the back air itself
+    a = story([(20, 14, 14), (12, 14, 65), (6, 14, 70), (10, 57, 70)], gap=8)
+    assert list(a.recent) == [18]                      # from the neutral air itself
 
 
 def test_moving_around_a_replay_does_not_make_an_answer():
-    a = story([(20, 14, 14), (3, 14, 57)])
-    a.update(5, 5000, player(FOX, 57), {(2, 0): player(FALCO, 57, x=20.0, action_frame=8)})
-    assert not a.recent and a.waiting is None
+    a = answers.Answers()
+    for f in range(1, 12):
+        a.update(f / 60, f, player(FOX), {(2, 0): player(FALCO, 57 if f > 2 else 14, x=14.0, action_frame=max(f - 2, 1), facing=False)})
+    a.update(5, 5000, player(FOX, 57), {(2, 0): player(FALCO, 57, x=14.0, action_frame=12, facing=False)})
+    assert not a.recent and not a.attacks
 
 
 def test_missed_readings_do_not_change_the_count():
-    """The attack is first seen on its third frame, and mine on its second."""
-    a = answers.Answers()
-    a.update(1, 100, player(FOX), {(2, 0): player(FALCO, x=20.0)})
-    a.update(1, 103, player(FOX), {(2, 0): player(FALCO, 57, x=20.0, action_frame=3)})       # began on 101
-    a.update(1, 112, player(FOX, 57, action_frame=2), {(2, 0): player(FALCO, 57, x=20.0, action_frame=12)})
+    """The attack is first seen on its third frame, and mine on its second. Hitboxes between readings still count."""
+    a, foe = answers.Answers(), lambda act, f: {(2, 0): player(FALCO, act, x=14.0, action_frame=f, facing=False)}
+    a.update(1, 100, player(FOX), foe(14, 1))
+    a.update(1, 103, player(FOX), foe(57, 3))                                   # began on 101
+    a.update(1, 112, player(FOX, 57, action_frame=2), foe(57, 12))
     assert list(a.recent) == [10]
 
 
@@ -405,16 +436,16 @@ def test_answers_on_screen(monkeypatch):
     s.one.usual = {"n": 498, "early": .64}                           # saved by 1.11, which counted less
     s.next()
     assert not any("usual" in n for n in s.one.notes)
-    s.one.usual = {"n": 3300, "early": .59, "kinds": {"attack": [900, .6]}}
+    s.one.usual = {"n": 3300, "early": .59, "threats": .54}
     tick = iter(range(100, 200))
     monkeypatch.setattr(memory.Melee, "frames", lambda self: next(tick))
-    for mine, theirs, frame in [(14, 14, 1)] * 3 + [(14, 57, f) for f in range(1, 6)] + [(57, 57, 6)]:
-        me, foe = player(FOX, mine), player(FALCO, theirs, x=20.0, action_frame=frame)
+    for mine, theirs, frame in [(14, 14, 1)] * 3 + [(14, 57, f) for f in range(1, 6)] + [(57, 57, f) for f in range(6, 15)]:
+        me, foe = player(FOX, mine, action_frame=max(frame - 5, 1)), player(FALCO, theirs, x=14.0, action_frame=frame, facing=False)
         monkeypatch.setattr(s.game, "player", lambda port, follower=False, me=me, foe=foe: None if follower else
                             {1: me, 2: foe}.get(port), raising=False)
         s.next()
-    assert s.one.flash == (5, False, "attack") and s.one.me is me
-    assert s.one.notes == ["Attacked 5f after their down tilt: too soon to be a reaction",
+    assert s.one.flash == (5, False, "attack", True) and s.one.me is me
+    assert s.one.notes == ["Attacked 5f after their down tilt: too soon to be a reaction. It would have hit",
                            "Last 1: 1 too soon to be a reaction, 0 could be",
                            "Your usual: 59% too soon to be a reaction"]
 

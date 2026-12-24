@@ -463,8 +463,9 @@ def answer_section(games, e):
     won = lambda v: "too few" if v is None else pc(v)
     says = {"attack": "You attack", "grab": "You grab", "shield": "You shield", "jump": "You jump",
             "dodge": "You roll or spot dodge"}
-    return ("<h3>Reaction or read?</h3><p>When they attack nearby and you are not already attacking or stuck, how soon you "
-            f"pick something. Under {a['limit']} frames is too soon to be a reaction, so it was a read or already decided. "
+    return ("<h3>Reaction or read?</h3><p>When their attack threatens you and you are not already attacking or stuck, how "
+            f"soon you pick something. A threat is a hitbox that comes within 10 units of where you were when it began: "
+            f"{pc(a['threats'])} of these would have hit you. Under {a['limit']} frames is too soon to be a reaction, so it was a read or already decided. "
             "Later ones had time to be a reaction, but need not be one. Dashing and walking are not counted.</p>"
             '<div class="tiles">' + tile("Too soon to be a reaction", pc(a["early"]), f"of {a['n']:,} answers")
             + tile("Early attacks that hit", won(a["early_won"]), "within 30 frames")

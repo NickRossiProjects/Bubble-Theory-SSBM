@@ -190,9 +190,9 @@ def test_where_attacks_work_is_found():
 
 
 def test_answers_to_an_attack():
-    def play(mine, theirs=50, gap=20, hit=False, hurt=None):
+    def play(mine, theirs=50, gap=14, hit=False, hurt=None, face=-1, stopped=None):
         me, op = P(), P()
-        op.x[:] = gap
+        op.x[:], op.face[:] = gap, face
         op.state[theirs:theirs + 28], op.age[theirs:theirs + 28] = 57, np.arange(1, 29)
         me.state[mine:mine + 28], me.age[mine:mine + 28] = 57, np.arange(1, 29)
         if hit:
@@ -200,16 +200,21 @@ def test_answers_to_an_attack():
             op.pct[mine + 6:] = 9
         if hurt:
             me.hurt[hurt:hurt + 3] = True
+        if stopped:
+            op.state[stopped:], op.hurt[stopped:] = 76, True
         return events.answers(me, op)
-    assert play(54) == [[4, 0, 0]] and play(68, hit=True) == [[18, 1, 0]]
-    assert play(54, gap=60) == play(40) == play(54, hurt=52) == play(110) == []
+    assert play(54) == [[4, 0, 0, 1]] and play(68, hit=True) == [[18, 1, 0, 1]]
+    assert play(54, gap=22) == [[4, 0, 0, 0]]                                      # would have just missed
+    assert play(54, gap=60) == play(54, gap=22, face=1) == play(40) == play(54, hurt=52) == play(110) == []
+    assert play(52, stopped=54) == [[2, 0, 0, 1]]                                 # stopped before its hitbox came out
 
 
 def test_share_of_early_answers():
     import outcomes
-    games = [{"answers": [[5, 1, 0]] * 5 + [[5, 0, 2]] + [[20, 0, 1]] * 4}] * 10
+    games = [{"answers": [[5, 1, 0, 1]] * 5 + [[5, 0, 2, 0]] + [[20, 0, 1, 0]] * 4}] * 10
     found = outcomes.answers(games, 15.0)
     assert (found["n"], found["early"], found["early_won"], found["late_won"]) == (100, .6, 1.0, 0.0)
+    assert found["threats"] == .5
     assert found["kinds"] == {"attack": [50, 1.0], "grab": [40, 0.0]}                 # too few shields
     assert outcomes.answers(games[:2]) is None and outcomes.answers(games, 4)["early"] == 0
 

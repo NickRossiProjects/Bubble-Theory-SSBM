@@ -44,8 +44,9 @@ A bubble around you, sized by how you really play. It needs the
 
 - **Spacing Habits** also says what you usually do at that distance, and how you usually respond. It describes your habits
   in neutral, not what is right.
-- **Reaction or Read?** has no ring. After an opponent attacks within 45 units, it shows how many frames you took to attack,
-  grab, shield, jump or dodge. Sooner than your quickest reaction, it was a read or already decided. Later, it could be a
+- **Reaction or Read?** has no ring. After an opponent's attack threatens you, it shows how many frames you took to attack,
+  grab, shield, jump or dodge, and whether the attack would have hit where you stood. A threat is a hitbox that comes within
+  10 units, so the label waits until the hitbox is out. Sooner than your quickest reaction, it was a read or already decided. Later, it could be a
   reaction. It says nothing if you were already attacking, got hit first or only moved about. Projectiles are left out.
 - **Play Style** has no ring. It labels each attack in neutral, and shows this game's mix with a white tick at the usual
   share. *Walling*: from range, holding ground or backing off. *Running in*: moving towards them. *Up close*: already near.

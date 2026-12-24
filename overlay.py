@@ -351,7 +351,7 @@ class Bubble:
         self.notes, self.said = [], None        # lines of text, and the last response shown
         self.were = {}                          # port -> action last seen
         self.me = None                          # where to put it
-        self.flash = None                       # (frames I took, could it be a reaction, what I did), just now
+        self.flash = None                       # (frames I took, could it be a reaction, what I did, would theirs have hit)
         self.answers = answers.Answers()
         self.style = styles.Styles()
         self.mix = None                         # ({style: share this game}, attacks, {style: usual share}, name)
@@ -425,17 +425,19 @@ class Bubble:
         self.answers.update(now, count, me, others)
         quick = self.spans()[0]
         if self.answers.last:
-            _, took, move, did = self.answers.last
+            _, took, attack = self.answers.last
+            move, did, hits = attack.move, attack.did, attack.verdict()
             who = next(iter(others.values())).character if len(others) == 1 else None
             could = took >= quick
             if self.answers.shown(now):
-                self.flash, self.me = (took, could, did), me
+                self.flash, self.me = (took, could, did, hits), me
             self.notes.append(f"{bubble.DID[did]} {took}f after their {bubble.move_name(who, move) if who else 'attack'}: "
-                              + ("could be a reaction" if could else "too soon to be a reaction"))
+                              + ("could be a reaction" if could else "too soon to be a reaction")
+                              + ("" if hits is None else ". It would have hit" if hits else ". It would have just missed"))
         early, n = self.answers.early(quick)
         self.notes.append(f"Last {n}: {early} too soon to be a reaction, {n - early} could be" if n else
-                          "Waiting for an attack near you, and what you do after it")
-        if self.usual and self.usual.get("kinds"):           # SLP Analyzer 1.12 or later: the same count
+                          "Waiting for an attack that threatens you, and what you do after it")
+        if self.usual and "threats" in self.usual:           # SLP Analyzer 1.14 or later: the same count
             self.notes.append(f"{'Your' if self.player == bubble.ME else 'Their'} usual: "
                               f"{self.usual['early']:.0%} too soon to be a reaction")
 
@@ -964,11 +966,16 @@ def make_widget(source, args, pid=None):
                     words, tint = b.flash
                     sign(b.me, [(words, 0.03, tuple(min(255, c + 60) for c in tint))])
                 elif b.flash:
-                    took, could, did = b.flash
+                    took, could, did, hits = b.flash
                     tint = bubble.COLOURS[2] if could else bubble.COLOURS[1]
-                    sign(b.me, [(f"{took}f", 0.05, tint), (
-                        f"{bubble.DID[did].upper()}: " + ("COULD BE A REACTION" if could else "TOO SOON TO BE A REACTION"),
-                        0.02, (255, 255, 255))])
+                    white = (255, 255, 255)
+                    rows = [(f"{took}f", 0.05, tint),
+                            (f"{bubble.DID[did].upper()}: " + ("COULD BE A REACTION" if could else "TOO SOON TO BE A REACTION"),
+                             0.02, white)]
+                    if hits is not None:
+                        rows.append(("WOULD HAVE HIT" if hits else "WOULD HAVE JUST MISSED", 0.02,
+                                     (255, 150, 150) if hits else (190, 195, 205)))
+                    sign(b.me, rows)
             on = {b.port(): b for b in showing}
             named = [l for l in layers if l[0][0] in args.ports or l[0][0] in on]
             for row, ((port, _), _, player, _) in enumerate(named):

@@ -72,7 +72,7 @@ def model(games):
 
 def answers(games, quickest=None):
     """How often you answer their attack too soon for it to be a reaction, by what you do, and how attacks go."""
-    rows = np.array([a for g in games for a in g["answers"]], float).reshape(-1, 3)
+    rows = np.array([a for g in games for a in g["answers"]], float).reshape(-1, 4)
     if len(rows) < MIN_ANSWERS:
         return None
     limit = round(quickest or QUICKEST)
@@ -83,7 +83,7 @@ def answers(games, quickest=None):
         mine = rows[:, 2] == k
         if mine.sum() >= MIN_ANSWERS / 2:
             kinds[kind] = [int(mine.sum()), round(float(soon[mine].mean()), 3)]
-    return {"n": len(rows), "limit": limit, "early": round(float(soon.mean()), 3), "kinds": kinds,
+    return {"n": len(rows), "limit": limit, "threats": round(float(rows[:, 3].mean()), 3), "early": round(float(soon.mean()), 3), "kinds": kinds,
             "early_won": won(soon & striking), "late_won": won(~soon & striking)}
 
 
