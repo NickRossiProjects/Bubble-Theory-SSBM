@@ -5,7 +5,7 @@ import numpy as np
 import moves
 import reach
 
-VERSION = "33.18"                     # see CHANGELOG.md
+VERSION = "33.19"                     # see CHANGELOG.md
 
 # The earliest frames in --contrast high when several characters are on screen.
 EARLY_COLOURS = {1: (255, 70, 200), 2: (40, 225, 240), 3: (255, 125, 20), 4: (190, 245, 50)}
@@ -13,6 +13,8 @@ EARLY_COLOURS = {1: (255, 70, 200), 2: (40, 225, 240), 3: (255, 125, 20), 4: (19
 DI_COLOURS = {"none": (255, 255, 255), "max": (0, 230, 255), "stick": (255, 240, 0),
               "path": (255, 90, 200),                  # pink
               "ko": (255, 30, 30)}                     # red: ends past a blast zone
+# The path flown is coloured by the stun left: violet as it runs out, pink, then yellow for plenty.
+STUN_COLOURS = ((0, (125, 75, 255)), (15, (255, 90, 200)), (30, (255, 225, 60)))
 ECB_COLOUR = (60, 255, 120)
 GRAB_COLOUR = (160, 40, 255)          # purple
 FINE_WINDOW = 8                       # longest look-ahead with the finest pixels and smoothing
@@ -72,6 +74,14 @@ def add_arguments(ap):
                     help="heatmap pixel size in game units; smaller is sharper and slower")
     ap.add_argument("--outline-cell", type=float, default=0.1,
                     help="edge pixel size, 0.1-3; finer than --cell smooths the edges")
+
+
+def path_colour(kind, left):
+    """Colour of a DI line where `left` frames of stun remain. Choices are one plain colour."""
+    if kind != "path":
+        return DI_COLOURS[kind]
+    frames = [f for f, _ in STUN_COLOURS]
+    return tuple(int(np.interp(left, frames, [c[i] for _, c in STUN_COLOURS])) for i in range(3))
 
 
 def moves_off(args):

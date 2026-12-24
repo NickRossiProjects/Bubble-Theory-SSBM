@@ -1,9 +1,11 @@
 """Tests for the record of true combos that happened."""
 import melee
+import pytest
 
 import overlay
+import di
 import trail
-from test_overlay import fake, player, poke
+from test_overlay import fake, launched, player, poke
 
 FOX, FALCO = melee.Character.FOX, melee.Character.FALCO
 A = melee.Action
@@ -155,8 +157,8 @@ def show(monkeypatch, *options, eye=0.0):
     img = QtGui.QImage(800, 600, QtGui.QImage.Format_ARGB32)
     img.fill(0)
     w.render(img, QtCore.QPoint(), QtGui.QRegion(), QtWidgets.QWidget.RenderFlag(0))
-    pink = [(i, j) for i in range(800) for j in range(600)
-            if QtGui.QColor(img.pixel(i, j)).getRgb()[:3] == (255, 90, 200)]
+    pink = [(i, j) for i in range(800) for j in range(100, 600)       # below the names in the corner
+            if QtGui.QColor.fromRgba(img.pixel(i, j)).alpha() == 255]
     assert app
     return s, sum(i for i, _ in pink) / len(pink) if pink else None
 
@@ -202,3 +204,67 @@ def test_panel(monkeypatch):
     box.findChild(QtWidgets.QCheckBox, "trail").setChecked(True)
     keep.setValue(8)
     assert args.trail and keep.isVisible() and args.trail_keep == 8 and app
+
+
+def test_colour_follows_the_stun_left():
+    import common
+    assert [common.path_colour("path", n) for n in (0, 15, 30, 90)] == [
+        (125, 75, 255), (255, 90, 200), (255, 225, 60), (255, 225, 60)]
+    assert common.path_colour("max", 30) == common.path_colour("max", 0) == common.DI_COLOURS["max"]
+    g = Game()
+    g.frame()
+    g.hit(A.UPTILT.value)
+    first, second = g.hit(A.UAIR.value)[0].hits
+    for hit in (first, second):
+        assert len(hit.left) == len(hit.path)
+        counted = [n for n in hit.left if n is not None]
+        assert counted == sorted(counted, reverse=True) and min(counted) == 16      # hit again with 16 left
+
+
+def test_strength_of_di():
+    launch = launched(5.0).launch(1)                                  # flying up and to the right
+    assert di.strength(launch, -0.7071, 0.7071) == pytest.approx(1, abs=1e-3)      # square to it
+    assert di.strength(launch, 0.7071, 0.7071) == pytest.approx(0, abs=1e-3)       # along it
+    assert di.strength(launch, 0.0, 1.0) == pytest.approx(0.5) and di.strength(launch, 0.0, 0.0) == 0
+
+
+def test_di_is_the_stick_on_the_last_frame_of_hitlag():
+    t = trail.Trail()
+    foe = ((1, 0), player(FOX, A.UPTILT.value, action_frame=6, hitlag_left=3), None, (), None, 0)
+    def see(now, lag, stick, percent=9.0, stun=20):
+        hurt = player(FALCO, 88 if stun else 14, False, x=10.0, action_frame=1, hitlag_left=lag,
+                      hitstun_frames_left=stun, percent=percent)
+        launch = launched(5.0).launch(1)._replace(stick_x=stick[0], stick_y=stick[1])
+        t.update(now, [foe, ((2, 0), hurt, None, (), None, 0)], {2: launch} if stun else {}, {(1, 0): BOX})
+    see(0, 0, (0, 0), 0.0, 0)
+    see(1, 3, (0.0, 0.0))
+    hit, = t.latest([2])
+    assert trail.di_words(hit) == "no DI" and t.latest([1]) == []
+    see(2, 2, (1.0, 0.0))
+    see(3, 1, (-0.7071, 0.7071))
+    assert trail.di_words(hit) == "DI 100%"
+    see(4, 0, (1.0, 0.0))                                             # too late to matter
+    assert hit.stick == (-0.7071, 0.7071)
+    see(5, 0, (0.0, 0.0), stun=0)
+    assert t.latest([2]) == []                                        # gone once they can act
+    hit.stick = None
+    assert trail.di_words(hit) == ""
+
+
+def test_stick_is_drawn_with_the_di_lines(monkeypatch):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    from PySide6 import QtCore, QtGui, QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    def picture(stick):
+        s = overlay.Source(launched(5.0), overlay.parse(["--delay", "0", "--di-lines", "--alpha", "0"]))
+        w = overlay.make_widget(s, s.args)
+        w.resize(640, 480)
+        w.frame = s.next()
+        hit = trail.Hit(1, "Up tilt", 1, (), (0.0, 20.0))
+        hit.stick = stick
+        monkeypatch.setattr(s.trail, "latest", lambda ports: [hit])
+        img = QtGui.QImage(640, 480, QtGui.QImage.Format_ARGB32)
+        img.fill(0)
+        w.render(img, QtCore.QPoint(), QtGui.QRegion(), QtWidgets.QWidget.RenderFlag(0))
+        return img
+    assert picture(None) != picture((0.0, 0.0)) != picture((1.0, 0.0)) != picture((-1.0, 0.0)) and app

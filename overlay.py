@@ -334,7 +334,7 @@ class Source:
         self.job, self.drawn, self.cache = None, [], {}
         self.checking = None                    # the follow-up check being worked out
         self.falling = {}                       # projectile -> (time, speed, gravity)
-        self.lines = []                         # DI paths: [(kind, world points)]
+        self.lines = []                         # DI paths: [(kind, world points, frames of hitstun)]
         self.marks = []                         # (position, collision box) in hitstun
         self.trail = trail.Trail()              # true combos that happened
         self.contacts = {}                      # attacker -> (move, its frame when it last connected)
@@ -488,13 +488,13 @@ class Source:
 
     def delayed(self, now, read_at):
         """The newest reading that is at least `delay` game frames old."""
-        if self.args.trail and not self.history:
+        if (self.args.trail or self.args.di_lines) and not self.history:
             self.trail.update(read_at, *now[1:])
         self.history.append((read_at, now))
         cutoff = read_at - self.args.delay / 60
         while len(self.history) > 1 and self.history[1][0] <= cutoff:
             self.history.popleft()
-            if self.args.trail:              # every reading, so that no hit is missed
+            if self.args.trail or self.args.di_lines:      # every reading, so that no hit is missed
                 self.trail.update(self.history[0][0], *self.history[0][1][1:])
         return self.history[0][1]
 
@@ -509,10 +509,10 @@ class Source:
             self.two.clear()
             return None
         cam, players, launches, _ = self.delayed(now, time.monotonic())
-        if not self.args.trail:
+        if not (self.args.trail or self.args.di_lines):
             self.trail.reset()
         flying = [l for port, l in launches.items() if self.args.di_lines and port in self.args.di_ports]
-        self.lines = [line for launch in flying for line in di.paths(launch)]
+        self.lines = [(*line, launch.hitstun) for launch in flying for line in di.paths(launch)]
         self.marks = [((l.x, l.y), di.box(l)) for l in flying]
         self.stuns = []
         if self.args.stun or self.args.combo:
@@ -668,16 +668,59 @@ def make_widget(source, args, pid=None):
                         painter.drawPath(paths[i])
             place = lambda points: [QtCore.QPointF(*c) for c in project(
                 cam, [(px, py, 0) for px, py in points], camera_aspect) * (pw, ph) + (x, y)]
-            for done in source.trail.current(time.monotonic(), args.trail_keep):
-                for hit in done.hits:           # white dashes: no DI. Pink: where they really went.
-                    for points, tint, style in ((hit.plain, common.DI_COLOURS["none"], QtCore.Qt.DashLine),
-                                                (hit.path, common.DI_COLOURS["path"], QtCore.Qt.SolidLine)):
-                        if len(points) > 1:
-                            line = QtGui.QPolygonF(place(points))
-                            for colour, thick, how in (((0, 0, 0, 160), 5, QtCore.Qt.SolidLine), (tint, 2.5, style)):
-                                painter.setPen(QtGui.QPen(QtGui.QColor(*colour), thick, how))
-                                painter.drawPolyline(line)
-                named, taken = set(), []
+
+            def graded(line, kind, left):
+                """A line whose colour follows the stun left at each point."""
+                painter.setPen(QtGui.QPen(QtGui.QColor(0, 0, 0, 190), 6, QtCore.Qt.SolidLine,
+                                          QtCore.Qt.RoundCap, QtCore.Qt.RoundJoin))
+                painter.drawPolyline(QtGui.QPolygonF(line))
+                for i in range(1, len(line)):
+                    colour = QtGui.QColor(*common.path_colour(kind, left[i]))
+                    painter.setPen(QtGui.QPen(colour, 3, QtCore.Qt.SolidLine, QtCore.Qt.RoundCap))
+                    painter.drawLine(line[i - 1], line[i])
+
+            def stick_gate(dot, hit):
+                """A small picture of the stick as the victim held it for their DI."""
+                size = max(9.0, ph * 0.02)
+                middle = dot - QtCore.QPointF(size * 1.7, -size * 0.6)
+                knob = middle + QtCore.QPointF(hit.stick[0], -hit.stick[1]) * size
+                painter.setBrush(QtGui.QColor(12, 14, 20, 215))
+                painter.setPen(QtGui.QPen(QtGui.QColor(235, 235, 235), 1.5))
+                painter.drawEllipse(middle, size, size)
+                painter.setPen(QtGui.QPen(QtGui.QColor(*common.DI_COLOURS["stick"]), 3,
+                                          QtCore.Qt.SolidLine, QtCore.Qt.RoundCap))
+                painter.drawLine(middle, knob)
+                painter.setBrush(QtGui.QColor(*common.DI_COLOURS["stick"]))
+                painter.setPen(QtCore.Qt.NoPen)
+                painter.drawEllipse(knob, size * 0.3, size * 0.3)
+                painter.setBrush(QtCore.Qt.NoBrush)
+
+            def tag(dot, words, taken):
+                """Words beside a point, moved down clear of the ones already there."""
+                font = QtGui.QFont(painter.font())
+                font.setBold(True)
+                font.setPixelSize(max(11, int(ph * 0.022)))
+                text = QtGui.QPainterPath()
+                text.addText(dot + QtCore.QPointF(9, font.pixelSize() * 1.3), font, words)
+                while any(text.boundingRect().intersects(other) for other in taken):
+                    text.translate(0, font.pixelSize() * 0.4)
+                taken.append(text.boundingRect().adjusted(-3, -3, 3, 3))
+                painter.strokePath(text, QtGui.QPen(QtGui.QColor(0, 0, 0), 4))
+                painter.fillPath(text, QtGui.QColor(255, 255, 255))
+
+            kept = source.trail.current(time.monotonic(), args.trail_keep) if args.trail else []
+            for done in kept:
+                for hit in done.hits:           # white dashes: no DI. Coloured: where they really went.
+                    if len(hit.plain) > 1:
+                        line = QtGui.QPolygonF(place(hit.plain))
+                        for colour, thick, how in (((0, 0, 0, 160), 5, QtCore.Qt.SolidLine),
+                                                   (common.DI_COLOURS["none"], 2.5, QtCore.Qt.DashLine)):
+                            painter.setPen(QtGui.QPen(QtGui.QColor(*colour), thick, how))
+                            painter.drawPolyline(line)
+                    if len(hit.path) > 1:
+                        full = hit.length or next((v for v in hit.left if v), 0)      # still in hitlag
+                        graded(place(hit.path), "path", [full if v is None else v for v in hit.left])
+                final, taken = {hit.number: hit for hit in done.hits}, []      # a drill's last kick decides
                 for hit in done.hits:
                     tint = QtGui.QColor(*common.PORT_COLOURS[hit.port])
                     soft = QtGui.QColor(tint)
@@ -693,33 +736,24 @@ def make_widget(source, args, pid=None):
                     dot, = place(hit.path[:1])
                     painter.drawEllipse(dot, 4, 4)
                     painter.setBrush(QtCore.Qt.NoBrush)
-                    if hit.number in named:     # later hits of the same move
-                        continue
-                    named.add(hit.number)
-                    font = QtGui.QFont(painter.font())
-                    font.setBold(True)
-                    font.setPixelSize(max(11, int(ph * 0.022)))
-                    text = QtGui.QPainterPath()
-                    text.addText(dot + QtCore.QPointF(9, font.pixelSize() * 1.3), font, f"{hit.number} {hit.name}")
-                    while any(text.boundingRect().intersects(other) for other in taken):
-                        text.translate(0, font.pixelSize() * 0.4)
-                    taken.append(text.boundingRect().adjusted(-3, -3, 3, 3))
-                    painter.strokePath(text, QtGui.QPen(QtGui.QColor(0, 0, 0), 4))
-                    painter.fillPath(text, QtGui.QColor(255, 255, 255))
-            for kind, points in source.lines:
-                world = [(px, py, 0) for px, py in points]
-                flat = project(cam, world, camera_aspect) * (pw, ph) + (x, y)
-                line = QtGui.QPolygonF([QtCore.QPointF(*c) for c in flat])
-                for colour, thick in (((0, 0, 0), 5), (common.DI_COLOURS[kind], 2)):
+                    if hit is final[hit.number]:
+                        words = f"{hit.number} {hit.name}"
+                        if hit.stick is not None:
+                            stick_gate(dot, hit)
+                            words += f", {trail.di_words(hit)}"
+                        tag(dot, words, taken)
+            for kind, points, stun in source.lines:
+                line, left = place(points), [max(stun - i, 0) for i in range(len(points))]
+                graded(line, kind, left)
+                for colour, thick in (((0, 0, 0), 5), (common.path_colour(kind, left[-1]), 2)):
                     painter.setPen(QtGui.QPen(QtGui.QColor(*colour), thick))
-                    painter.drawPolyline(line)
-                    painter.drawEllipse(line[line.size() - 1], 3, 3)    # where hitstun ends
+                    painter.drawEllipse(line[-1], 3, 3)                 # where hitstun ends
                 for i in di.ticks(points, args.di_step):
                     at, before = line[i], line[i - 1]
                     dx, dy = at.x() - before.x(), at.y() - before.y()
                     size = max((dx * dx + dy * dy) ** 0.5, 1e-6)
                     across = QtCore.QPointF(-dy / size * 6, dx / size * 6)
-                    for colour, thick in (((0, 0, 0), 4), (common.DI_COLOURS[kind], 2)):
+                    for colour, thick in (((0, 0, 0), 4), (common.path_colour(kind, left[i]), 2)):
                         painter.setPen(QtGui.QPen(QtGui.QColor(*colour), thick))
                         painter.drawLine(at - across, at + across)
                     text = at + QtCore.QPointF(5, -5)
@@ -739,6 +773,13 @@ def make_widget(source, args, pid=None):
                 painter.setBrush(QtGui.QColor(255, 255, 255))
                 painter.drawEllipse(dot, 4.5, 4.5)
                 painter.setBrush(QtCore.Qt.NoBrush)
+            if args.di_lines:                   # the DI on the hit they are flying from
+                shown = [hit for done in kept for hit in done.hits]
+                for hit in source.trail.latest(args.di_ports):
+                    if hit.stick is not None and hit not in shown:
+                        dot, = place(hit.path[:1])
+                        stick_gate(dot, hit)
+                        tag(dot, trail.di_words(hit), [])
             for key, player, left, kind in source.stuns:
                 spot = [(player.position.x, player.position.y + 19, 0)]
                 at = QtCore.QPointF(*(project(cam, spot, camera_aspect) * (pw, ph) + (x, y))[0])

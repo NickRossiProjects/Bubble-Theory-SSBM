@@ -24,6 +24,15 @@ def influence(kbx, kby, sx, sy, degrees):
     return size * math.cos(angle), size * math.sin(angle)
 
 
+def strength(launch, sx, sy):
+    """How much of the largest possible turn the stick gives, from 0 to 1."""
+    size = math.hypot(launch.kbx, launch.kby)
+    held = math.hypot(sx, sy)
+    if not size or not held:
+        return 0.0
+    return min(((launch.kbx * sy - launch.kby * sx) / size) ** 2, 1.0)
+
+
 def fly(launch, kbx, kby, x=None, y=None):
     """World positions for the rest of hitstun, ending early on landing or a KO."""
     return trace(launch, kbx, kby, x, y)[0]

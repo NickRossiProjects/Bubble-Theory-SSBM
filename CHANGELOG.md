@@ -2,6 +2,8 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.19** The hitstun line is coloured by the stun left: yellow, pink, then violet as it runs out. Each hit shows
+  the victim's stick and how much of the largest possible turn it gave.
 - **v33.18** "Leave true combos on screen": the hitboxes that landed and the path really taken, fixed to the stage.
 - **v33.17** Dark background behind the stun number and follow-up text.
 - **v33.16** DI lines have their own port ticks. Unticked moves no longer count while already

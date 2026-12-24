@@ -25,9 +25,12 @@ class Hit:
     def __init__(self, number, name, port, circles, spot):
         self.number, self.name, self.port, self.circles = number, name, port, circles
         self.path = [spot]            # where the victim really went
+        self.left = [None]            # stun left at each point, hitlag not included
         self.plain = []               # where no DI would have taken them
         self.length = None            # hitstun as they start to fly, and how much of it has gone by
         self.flown = 0
+        self.stick = None             # the victim's stick; the one on the last frame of hitlag is their DI
+        self.strength = 0.0           # how much of the largest turn it gave
 
 
 class Combo:
@@ -62,6 +65,13 @@ def gap(circles, spot):
     return min((math.hypot(x - spot[0], y - spot[1] - 7) - r for x, y, r in circles), default=math.inf)
 
 
+def di_words(hit):
+    """The victim's DI on a hit in words, or nothing if it cannot be told (throws, hits along the ground)."""
+    if hit.stick is None:
+        return ""
+    return f"DI {hit.strength:.0%}" if any(hit.stick) else "no DI"
+
+
 class Victim:
     def __init__(self):
         self.last = None              # (percent, stun left, held, action, frame, hitstun, position)
@@ -84,6 +94,10 @@ class Trail:
         if live:
             return live
         return [self.done] if self.done and (not keep or now - self.since <= keep) else []
+
+    def latest(self, ports):
+        """The last hit on each of these ports' characters, while they are still stunned by it."""
+        return [v.combo.hits[-1] for key, v in self.victims.items() if key[0] in ports and v.combo and v.combo.hits]
 
     def update(self, now, players, launches, boxes):
         """players: as in Source.snapshot. boxes: {character key: its live hitboxes in stage coordinates}."""
@@ -136,10 +150,13 @@ class Trail:
             hit.length = hitstun
         if left and hit.length is not None:
             hit.flown = max(hit.length - hitstun, hit.flown)
-        if launch and p.hitlag_left > 0 and not hit.plain:
-            hit.plain = di.fly(launch, launch.kbx, launch.kby)
+        if launch and p.hitlag_left > 0:
+            hit.stick = launch.stick_x, launch.stick_y
+            hit.strength = di.strength(launch, *hit.stick)
+            hit.plain = hit.plain or di.fly(launch, launch.kbx, launch.kby)
         if math.dist(spot, hit.path[-1]) > 0.01:
             hit.path.append(spot)
+            hit.left.append(hitstun if left else 0)
 
     def hit(self, now, v, key, p, players, boxes):
         if not v.linked:
@@ -148,6 +165,7 @@ class Trail:
         v.combo = v.combo or Combo()
         if v.combo.hits:                      # the last path runs right up to this hit
             v.combo.hits[-1].path.append((p.position.x, p.position.y))
+            v.combo.hits[-1].left.append(v.combo.hits[-1].left[-1])
         port, name, circles, move = self.blame(now, key, p, players, boxes)
         if move not in v.combo.moves:
             v.combo.moves.append(move)

@@ -57,7 +57,11 @@ closing it quits the overlay.
 **DI lines** (tick the box or use `--di-lines`) show where a character in hitstun will travel.
 Paused during hitlag: white is no DI, the two cyan lines are the strongest DI either way, and
 yellow is the stick as it was held on that frame. After hitlag, DI is already decided and there is
-one pink line. The dot marks the end of hitstun. SDI, platforms, walls, ceilings and techs are
+one line, coloured by the stun left: yellow for 30 frames or more, pink around 15, violet as it runs
+out. A small stick beside the spot where they were hit shows how the victim held it, with how much of the
+largest possible turn that gave: *DI 100%* is square to the launch, *DI 0%* is a stick held along it. The game
+only looks at the last frame of hitlag, so the reading settles then. Throws, and hits that keep the victim on
+the ground, have none. The dot marks the end of hitstun. SDI, platforms, walls, ceilings and techs are
 not predicted. Numbered marks on each line show where the character will be after that many
 frames of flight (the hitlag freeze is not counted). A line turns red when it crosses a blast zone before hitstun ends. With DI lines on, a character in hitstun also gets a white dot at the position the
 game moves (where the lines start) and a green diamond for the collision box (ECB).
@@ -154,7 +158,8 @@ aerials only, or leave out a move you would not use.
 
 **Leave true combos on screen** (`--trail`) records combos that really happened and leaves them on the stage,
 following the camera. Each hit shows the hitboxes that were out when it landed, in the attacker's port colour,
-with its number and name. The pink line is where the victim really went, SDI and DI included; the white dashes
+with its number and name. The coloured line is where the victim really went, SDI and DI included, going from yellow to violet as
+the stun runs out (a line that stops while still yellow was hit with time to spare); the white dashes
 are where that hit would have sent them without either. Hits count while the victim is still in hitstun or held in
 a grab, and it takes two different moves. The last combo stays until the next one, or for a set number of
 seconds (`--trail-keep`).
