@@ -3,7 +3,14 @@
 Reads your saved Slippi replays and writes one report: decisions by spacing, reaction window,
 move spacing, execution and habits after common situations. It only reads replays; it does not touch the game.
 
-## Use (Windows, Python 3.12)
+## Standalone program (Windows)
+
+Download **Bubble Theory SLP Analyzer** from the
+[Releases page](https://github.com/NickRossiProjects/Bubble-Theory-SSBM/releases), unzip it and open the program inside.
+Choose the replay folder and the player, then press **Analyze**. Reports are kept in `.bubble-theory\reports` in
+your user folder.
+
+## Run from the source (Windows, Python 3.12)
 
 Unzip, then double-click `run.bat`. It finds your Slippi folder and connect code, reads every
 singles game and opens `report.html`. The first run takes a few minutes with thousands of games;

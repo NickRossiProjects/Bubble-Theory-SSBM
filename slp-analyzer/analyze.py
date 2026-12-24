@@ -85,7 +85,7 @@ def one(job):
     return result
 
 
-def main():
+def parser():
     ap = argparse.ArgumentParser(description="Spacing, execution and reaction report from Slippi replays")
     ap.add_argument("--version", action="version", version=f"Bubble Theory SLP Analyzer {VERSION}")
     ap.add_argument("folder", nargs="?", help="replay folder, subfolders included (default: your Slippi folder)")
@@ -98,8 +98,25 @@ def main():
     ap.add_argument("--until", help="only games up to this date, YYYY-MM-DD")
     ap.add_argument("--out", help="where to write the report (default: here, named after the player if not you)")
     ap.add_argument("--no-open", action="store_true", help="do not open the report when done")
-    args = ap.parse_args()
+    return ap
 
+
+def main():
+    def progress(done, total, left):
+        print(f"\r  {done:,} of {total:,}, about {left / 60:.0f} min left   ", end="" if done < total else "\n", flush=True)
+
+    args = parser().parse_args()
+    out = analyse(args, print, progress)
+    if not args.no_open:
+        webbrowser.open(out.as_uri())
+
+
+def analyse(args, say, progress, cancelled=lambda: False, reports=HERE):
+    """Read the replays, write the report and save the overlay's data. Returns the report's path.
+
+    say(sentence) and progress(done, total, seconds left) tell the user what is happening. Raises SystemExit
+    with a sentence if it cannot be done, or once cancelled() is true.
+    """
     folder = Path(args.folder) if args.folder else default_folder()
     if not folder or not folder.is_dir():
         sys.exit("Replay folder not found. Give it as the first argument, in quotes.")
@@ -123,20 +140,21 @@ def main():
     store = CACHE / f"{re.sub(r'[^A-Z0-9]', '-', code)}-{version.hexdigest()[:10]}"
     carry_over()
     store.mkdir(parents=True, exist_ok=True)
-    print(f"Bubble Theory SLP Analyzer {VERSION}")
-    print(f"Reading {len(files):,} replays for {name}")
+    say(f"Bubble Theory SLP Analyzer {VERSION}")
+    say(f"Reading {len(files):,} replays for {name}")
     results, start = [], time.time()
     with ProcessPoolExecutor() as pool:
         jobs = [(str(f), code, str(store)) for f in files]
         for k, r in enumerate(pool.map(one, jobs, chunksize=8), 1):
             results.append(r)
             if k % 50 == 0 or k == len(jobs):
-                left = (time.time() - start) / k * (len(jobs) - k)
-                print(f"\r  {k:,} of {len(jobs):,}, about {left / 60:.0f} min left   ", end="", flush=True)
-    print()
+                progress(k, len(jobs), (time.time() - start) / k * (len(jobs) - k))
+            if cancelled():
+                pool.shutdown(wait=False, cancel_futures=True)
+                sys.exit("Stopped. The replays read so far are kept, so the next run is quicker.")
     skipped = Counter(r["skip"] for r in results if "skip" in r)
     if skipped:
-        print("Left out: " + ", ".join(f"{n:,} {why}" for why, n in skipped.most_common()))
+        say("Left out: " + ", ".join(f"{n:,} {why}" for why, n in skipped.most_common()))
     games = [r for r in results if "skip" not in r]
 
     def character(text):
@@ -157,23 +175,23 @@ def main():
     mine = [g for g in games if g["char"] == char]
     if not mine:
         sys.exit(f"No singles games as {char_name(char)}.")
-    print(f"{len(games):,} singles games; reporting on {len(mine):,} as {char_name(char)}")
+    say(f"{len(games):,} singles games; reporting on {len(mine):,} as {char_name(char)}")
     from report import build
-    out = Path(args.out or HERE / ("report.html" if mine_too else f"report-{safe}.html")).resolve()
+    out = Path(args.out or reports / ("report.html" if mine_too else f"report-{safe}.html")).resolve()
+    out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(build(mine, games, name, char, char_name(character(args.vs)) if args.vs else None,
                          None if mine_too else name),
                    encoding="utf-8")
-    print(f"Report: {out}")
+    say(f"Report: {out}")
     if not args.vs:
         kept = DATA_DIR / ("ranges.json" if mine_too else f"players/{safe}.json")
         (first, typical), chars, timed = save(games, kept, name)
         times = [f"typical reaction {typical:.0f} frames"] if typical else []
         times += [f"quickest {first:.0f}"] if first else []
-        print("Saved for the overlay: " + (", ".join(times) or "reaction time still too uncertain")
-              + f"; spacing habits for {', '.join(map(char_name, chars)) or 'no character yet'}"
-              + f"; decision points for {', '.join(map(char_name, timed)) or 'no character yet'}")
-    if not args.no_open:
-        webbrowser.open(out.as_uri())
+        say("Saved for the overlay: " + (", ".join(times) or "reaction time still too uncertain")
+            + f"; spacing habits for {', '.join(map(char_name, chars)) or 'no character yet'}"
+            + f"; decision points for {', '.join(map(char_name, timed)) or 'no character yet'}")
+    return out
 
 
 if __name__ == "__main__":

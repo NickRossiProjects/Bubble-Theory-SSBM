@@ -4,3 +4,5 @@ ranges.json
 players/
 report*.html
 .pytest_cache/
+/build/
+/dist/

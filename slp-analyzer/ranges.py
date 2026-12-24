@@ -9,7 +9,7 @@ from habits import for_overlay
 from reaction import estimate
 
 
-VERSION = "1.8"                # of the SLP Analyzer; see CHANGELOG.md
+VERSION = "1.9"                # of the SLP Analyzer; see CHANGELOG.md
 LOOSEST = 10                   # a reaction time is saved only if its range is this narrow, in frames
 
 

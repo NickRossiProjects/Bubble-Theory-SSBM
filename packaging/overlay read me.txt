@@ -1,0 +1,15 @@
+BUBBLE THEORY
+
+Keep this folder together and open "Bubble Theory" inside it. Start Slippi Dolphin and a match, a replay or
+training mode, before or after: the overlay opens once a game is running. Run Dolphin windowed or borderless.
+It draws nothing online.
+
+The first time, Windows may say it "protected your PC", because the program is not signed. If you downloaded it
+from the project's own GitHub page, choose More info, then Run anyway.
+
+Your reaction times and spacing habits come from the Bubble Theory SLP Analyzer. Its results are found by
+themselves. To bring results from another computer, put its "ranges.json" file and "players" folder beside the
+program.
+
+If something goes wrong, details are kept in the .bubble-theory folder in your user folder.
+Guide and source code: https://github.com/NickRossiProjects/Bubble-Theory-SSBM

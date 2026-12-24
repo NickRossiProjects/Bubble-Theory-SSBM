@@ -25,6 +25,7 @@ import panel
 import reach
 import stats
 import trail
+import waiting
 
 CAMERA_ASPECT = 1.2173333          # the game camera's own aspect ratio
 
@@ -135,7 +136,7 @@ def connect():
     dme.hook()
     if not dme.is_hooked():
         raise SystemExit(f"Found {name} but could not read it. Is a game running? "
-                         "Try running this terminal as administrator.")
+                         "If one is, run Bubble Theory as administrator too.")
     check_game(dme.read_bytes)
     return pid, memory.Melee(dme.read_bytes)
 
@@ -838,6 +839,7 @@ def parse(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", action="version", version=f"Bubble Theory v{common.VERSION}")
+    ap.add_argument("--self-test", metavar="FILE", help=argparse.SUPPRESS)
     ap.add_argument("--check", action="store_true", help="print readings instead of drawing")
     common.add_arguments(ap)
     ap.add_argument("--no-panel", action="store_true", help="do not show the settings window")
@@ -925,14 +927,47 @@ def check(game, args, pid):
         time.sleep(1)
 
 
+def self_test(out):
+    """Exercise every part a packaged copy needs, without a game. Used by the build."""
+    from PySide6 import QtWidgets
+    import dolphin_memory_engine as dme
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
+    args = parse([])
+    panel.make_panel(args, app.quit).close()
+    fox = melee.PlayerState(character=melee.Character.FOX, action=melee.Action.STANDING, action_frame=1,
+                            position=melee.gamestate.Position(0, 0), on_ground=True, jumps_left=1, facing=True)
+    grid, grabs = reach.compute(fox, 7, cell=common.cell(args), split_grabs=True)
+    image, *_ = common.heat_rgba(grid, 7, args.contrast, 1, args.alpha, args.show, 1, grabs, common.detail(args),
+                                 crop_only=True)
+    from PIL import ImageGrab                                          # used to find the picture's shape
+    parts = {"heatmap": bool(image.any()), "panel": True, "memory reader": not dme.is_hooked(),
+             "screen": callable(ImageGrab.grab)}
+    with open(out, "w", encoding="utf-8") as f:
+        f.write(f"Bubble Theory v{common.VERSION}: " + ", ".join(f"{k} {'ok' if v else 'FAILED'}"
+                                                                for k, v in parts.items()) + "\n")
+    return all(parts.values())
+
+
 def main():
     args = parse()
+    if args.self_test:
+        raise SystemExit(0 if self_test(args.self_test) else 1)
     if sys.platform != "win32" and not (args.rect or args.check):
         raise SystemExit("Outside Windows, pass --rect x,y,width,height")
     if sys.platform == "win32":
         use_real_pixels()
     print(f"Bubble Theory v{common.VERSION}")
-    pid, game = connect()
+    if args.check:
+        found = connect()
+    else:
+        from PySide6 import QtGui, QtWidgets
+        app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
+        app.setWindowIcon(QtGui.QIcon(os.path.join(os.path.dirname(os.path.abspath(__file__)), "packaging", "overlay.png")))
+        found = waiting.wait_for_game(connect, f"Bubble Theory v{common.VERSION}")
+        if not found:
+            return
+        assert app
+    pid, game = found
     try:
         if args.check:
             check(game, args, pid)
@@ -949,7 +984,7 @@ def main():
 def run(game, args, pid):
     """Show the overlay until Ctrl+C or the game closes."""
     from PySide6 import QtCore, QtWidgets
-    app = QtWidgets.QApplication(sys.argv[:1])
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
     source = Source(game, args, background=True)
     widget = make_widget(source, args, pid)
     widget.show()
@@ -974,5 +1009,17 @@ def run(game, args, pid):
             controls.hide()
         source.close()
 
+
 if __name__ == "__main__":
-    main()
+    if sys.stderr is not None:
+        main()
+    else:                                      # the standalone program has no console to print to
+        try:
+            main()
+        except SystemExit as e:
+            if isinstance(e.code, str):
+                waiting.report(e, "Bubble Theory")
+            raise SystemExit(0 if e.code is None else e.code if isinstance(e.code, int) else 1)
+        except Exception as e:
+            waiting.report(e, "Bubble Theory")
+            raise SystemExit(1)

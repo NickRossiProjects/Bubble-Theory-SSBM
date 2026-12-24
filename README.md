@@ -8,7 +8,14 @@ own replays, read by the [Bubble Theory SLP Analyzer](slp-analyzer/README.md) in
 Offline only: draws in versus, training, event and replay modes; blank otherwise, including Slippi online.
 Also accepts Training Mode and Training Mode Community Edition, whose events count as event mode.
 
-## Setup (Windows, Python 3.12, Melee NTSC 1.02)
+## Standalone program (Windows, Melee NTSC 1.02)
+
+Download **Bubble Theory** from the [Releases page](https://github.com/NickRossiProjects/Bubble-Theory-SSBM/releases),
+unzip it, keep its folder together and open the program inside. It needs no Python, and waits until Slippi Dolphin is
+running a game. The programs are not signed, so Windows may warn the first time: **More info**, then **Run anyway**.
+They are built from this repository by [GitHub](.github/workflows/standalone.yml).
+
+## Run from the source (Windows, Python 3.12, Melee NTSC 1.02)
 
 Run Slippi Dolphin windowed or borderless, start a game, then in this folder:
 

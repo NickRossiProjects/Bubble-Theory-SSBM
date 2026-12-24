@@ -1,5 +1,7 @@
 # Changelog
 
+- **1.9** A window for choosing replays and the player, and a standalone Windows program. A handful of games no longer
+  stops the report.
 - **1.8** Everything is saved in `.bubble-theory`. Profiles and read replays from the old folder are carried over.
 - **1.7** Renamed to Bubble Theory SLP Analyzer (was Melee Lab). Saved data stays where it was.
 - **1.6** Version numbers: `--version`, the start-up line, the report and saved profiles.

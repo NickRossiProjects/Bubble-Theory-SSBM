@@ -21,6 +21,7 @@ what they can do from their current state.
 """
 import json
 import os
+import sys
 from pathlib import Path
 
 import cv2
@@ -52,7 +53,7 @@ COLOURS = ((255, 60, 60), (255, 190, 40), (110, 220, 130))
 HOME = Path(os.path.expanduser("~"))
 FILES = (HOME / ".bubble-theory" / "ranges.json",
          HOME / ".melee-lab" / "ranges.json",           # where versions before 33.12 looked
-         Path(__file__).resolve().parent / "ranges.json")
+         Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent / "ranges.json")
 
 
 def read(files=FILES):

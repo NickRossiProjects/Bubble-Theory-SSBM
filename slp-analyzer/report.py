@@ -148,7 +148,7 @@ HAPPENS = {"attack": "They attack", "grab": "They grab", "dash in": "They dash i
 
 def habit_section(games, name, findings):
     d = decisions(games)
-    if d is None:
+    if d is None or not d["last"]:
         return "<p>Not enough decisions in neutral yet.</p>"
     last, total = d["last"], d["counts"].sum(0)
     w, h, left, right, top, bottom = 720, 290, 44, 16, 26, 42

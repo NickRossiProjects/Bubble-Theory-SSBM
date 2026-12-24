@@ -188,3 +188,10 @@ def test_old_folder_is_carried_over(tmp_path, monkeypatch):
     assert (new / "ranges.json").read_text() == "mine" and (old / "ranges.json").exists()
     assert (new / "players" / "ABCD-123.json").read_text() == "newer"
     assert (new / "analyzer" / "cache" / "x" / "a.gz").read_text() == "read"
+
+
+def test_a_handful_of_decisions_is_not_drawn(monkeypatch):
+    """Too few to fill even the first distance band: this used to divide by zero."""
+    import report
+    monkeypatch.setattr(report, "decisions", lambda games: {"last": 0, "counts": np.zeros((4, 1))})
+    assert "Not enough" in report.habit_section([], "Fox", [])
