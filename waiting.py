@@ -12,6 +12,7 @@ def wait_for_game(connect, title, every=1000):
 
     connect: raises SystemExit with a sentence for the user while there is nothing to connect to.
     """
+    import shiboken6
     from PySide6 import QtCore, QtWidgets
 
     def attempt():
@@ -61,6 +62,7 @@ def wait_for_game(connect, title, every=1000):
     timer.start(every)
     box.exec()
     timer.stop()
+    shiboken6.delete(box)          # here and now: left to Python, a background thread might do it, which can crash Qt
     return result[0] if result else None
 
 

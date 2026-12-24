@@ -16,7 +16,9 @@ def test_waits_until_there_is_a_game(monkeypatch):
         if len(tries) == 2:
             raise RuntimeError("cannot read yet")
         return "game"
-    assert waiting.wait_for_game(connect, "Test", every=5) == "game" and len(tries) == 3 and app
+    before = set(app.topLevelWidgets())
+    assert waiting.wait_for_game(connect, "Test", every=5) == "game" and len(tries) == 3
+    assert set(app.topLevelWidgets()) <= before               # gone, not left for another thread to clean up
     assert waiting.wait_for_game(lambda: "at once", "Test") == "at once"
 
 
