@@ -2,6 +2,10 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.29** Character data. Dash attacks added for Jigglypuff, Luigi, Mario, Yoshi and Roy, and Roy's down air. Projectiles
+  are predicted before they are fired for Mario, Dr. Mario, Luigi, Pikachu, Pichu, Ness and Sheik. Fox's and Falco's laser
+  height corrected. Specials that were shown too early now start on the right frame (Ness, Mewtwo, Kirby, Luigi, Pikachu,
+  Pichu, Roy, Mario, Dr. Mario, Ice Climbers). Missing or estimated hitboxes are learned from the game, and the rest can be checked against it.
 - **v33.28** The waiting window is tidied away safely.
 - **v33.27** Bubblegum icon for the standalone program.
 - **v33.26** Standalone Windows program. The overlay waits for Dolphin and a game instead of closing.

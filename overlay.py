@@ -20,6 +20,7 @@ import bubble
 import combo
 import common
 import di
+import learn
 import memory
 import panel
 import reach
@@ -337,6 +338,7 @@ class Source:
         self.falling = {}                       # projectile -> (time, speed, gravity)
         self.lines = []                         # DI paths: [(kind, world points, frames of hitstun)]
         self.marks = []                         # (position, collision box) in hitstun
+        self.learner = learn.Learner()          # fills gaps in the hitbox data from the game
         self.trail = trail.Trail()              # true combos that happened
         self.contacts = {}                      # attacker -> (move, its frame when it last connected)
         self.verdicts = {}                      # stunned character -> (verdict, words)
@@ -376,7 +378,7 @@ class Source:
                 launch = g.launch(port) if a.combo or a.trail or port in flying else None
                 if launch:
                     launches[port] = launch
-                if a.trail:
+                if a.trail or a.check_hitboxes or p.action.value >= learn.FIRST_STATE:
                     boxes[port, 0] = g.hitboxes(port)
                     if nana:
                         boxes[port, 1] = g.hitboxes(port, follower=True)
@@ -509,6 +511,8 @@ class Source:
             self.one.clear()
             self.two.clear()
             return None
+        self.learner.see(now[1], now[3], self.args.check_hitboxes)
+        self.args.hitbox_note = self.learner.summary()
         cam, players, launches, _ = self.delayed(now, time.monotonic())
         if not (self.args.trail or self.args.di_lines):
             self.trail.reset()

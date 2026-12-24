@@ -12,9 +12,11 @@ from melee import Action as A, Character as C
 
 import moves
 import stats as stats_module
+import hitdata
 import lasers as laser_data
 
 FD = melee.FrameData()
+hitdata.install(FD.framedata)
 
 OPTIONS = ("dash", "wavedash", "shorthop", "fullhop", "doublejump", "fastfall",
            "platformdrop", "ledge", "specials", "landinglag", "shield", "shieldstun", "float")
@@ -504,7 +506,7 @@ class Planner:
 
         def shot(t, x, y, face, muzzle):
             shots.append((t, x + face * muzzle[0], y + muzzle[1], face * gun.speed, 0.0,
-                          gun.lifetime, laser_data.RADIUS, 0.0))
+                          gun.lifetime, laser_data.RADII.get(p.character, laser_data.RADIUS), 0.0))
 
         for t, x, y, face in self.ground.get("stand", {}).values():
             if t + gun.ground_fire <= self.window:
@@ -512,9 +514,8 @@ class Planner:
         for t, i, face, floor in self.air.get("air", {}).values():
             fire = t + gun.air_fire
             if fire <= self.window:
-                x, y = self.paths[i][fire]
-                if floor is None or y > floor:             # landing cancels it
-                    shot(fire, x, y, face, gun.air_muzzle)
+                if floor is None or self.paths[i][fire][1] > floor:      # landing cancels it
+                    shot(fire, *self.paths[i][fire - 1], face, gun.air_muzzle)
         if current is not None and current[1] is not None and 0 < current[1] <= self.window:
             fire = current[1]
             if p.on_ground:
@@ -523,7 +524,41 @@ class Planner:
                 floor = None if p.off_stage or p.position.y < 0 else -p.position.y
                 path, landed = self.fly(0, 0, p.speed_air_x_self, p.speed_y_self, 0, 0, floor)
                 if landed is None or landed > fire:
-                    shot(fire, *path[fire], self.face, gun.air_muzzle)
+                    shot(fire, *path[fire - 1], self.face, gun.air_muzzle)
+        return shots
+
+    def thrown_shots(self):
+        """The same for everyone else whose projectile has been measured."""
+        p = self.p
+        kind = laser_data.THROWN.get(p.character)
+        if kind is None or "specials" not in self.on or kind.key in self.off:
+            return []
+        kind = kind._replace(radius=laser_data.RADII.get(p.character, kind.radius))
+        shots, back = [], int(kind.before)
+
+        def add(t, at, face, air, floor):
+            forward, up = kind.air_muzzle if air else kind.ground_muzzle
+            if t <= self.window:
+                shots.extend(s for s in laser_data.flight(kind, t, at[0] + face * forward, at[1] + up, face, air, floor)
+                             if s[0] <= self.window)
+
+        soon = laser_data.fire_frame(kind, False)
+        for t, x, y, face in self.ground.get("stand", {}).values():
+            add(t + soon, (x, y), face, False, y)
+        soon = laser_data.fire_frame(kind, True)
+        for t, i, face, floor in self.air.get("air", {}).values():
+            fire = t + soon
+            if fire <= self.window and (floor is None or self.paths[i][fire][1] > floor):
+                add(fire, self.paths[i][fire - back], face, True, floor)
+        left = laser_data.frames_left(kind, p.action.value, p.action_frame)
+        if left is not None and 0 < left <= self.window:
+            if p.on_ground:
+                add(left, (0.0, 0.0), self.face, False, 0.0)
+            else:
+                floor = None if p.off_stage or p.position.y < 0 else -p.position.y
+                path, landed = self.fly(0, 0, p.speed_air_x_self, p.speed_y_self, 0, 0, floor)
+                if landed is None or landed > left:
+                    add(left, path[left - back], self.face, True, floor)
         return shots
 
     def paint_shots(self, shots):
@@ -745,7 +780,7 @@ def compute(p, window, stats=None, enabled=ALL, cell=CELL, split_grabs=False, of
 
     planner.plan()
     planner.paint()
-    shots = planner.blaster_shots(planner.blaster_in_progress())
+    shots = planner.blaster_shots(planner.blaster_in_progress()) + planner.thrown_shots()
     if "projectile" not in planner.off:
         shots += [(0, *shot) for shot in projectiles]
     planner.paint_shots(shots)

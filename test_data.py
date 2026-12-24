@@ -1,0 +1,222 @@
+"""Tests for the filled-in moves, projectiles before they are fired, and learning hitboxes from the game."""
+import json
+
+import melee
+import numpy as np
+import pytest
+
+import hitdata
+import lasers
+import learn
+import moves
+import overlay
+import reach
+from test_overlay import fake, player, reached
+
+C, A = melee.Character, melee.Action
+
+
+def active(char, action):
+    data = reach.move_arrays(char, action)
+    return [int(f) for f, on in zip(data[0], data[6]) if on.any()]
+
+
+@pytest.mark.parametrize("char, action, frames", [
+    (C.JIGGLYPUFF, 50, range(4, 15)), (C.LUIGI, 50, (4, 10, 16, 22, 29, 37)), (C.MARIO, 50, range(6, 26)),
+    (C.YOSHI, 50, range(10, 24)), (C.ROY, 50, range(12, 16)), (C.ROY, 69, range(7, 11))])
+def test_filled_in_moves_hit_on_the_published_frames(char, action, frames):
+    assert active(char, action) == list(frames)
+
+
+def test_jigglypuffs_dash_attack_reaches_what_it_hit_in_replays():
+    """On frame 4 it hit opponents up to about 14 units away and missed from about 15."""
+    data = reach.move_arrays(C.JIGGLYPUFF, 50)
+    i = list(data[0]).index(4)
+    front = data[3][i][0] + data[5][i][0]
+    assert 9 < front < 12                                             # plus 4 or so for the opponent's own body
+    p = player(C.JIGGLYPUFF, 20, action_frame=3)                      # dashing
+    with_it = reach.compute(p, 14)
+    without = reach.compute(p, 14, off=frozenset({"dashattack"}))
+    assert (with_it <= 14).sum() > (without <= 14).sum()
+
+
+@pytest.mark.parametrize("char", list(lasers.THROWN))
+def test_projectiles_appear_when_and_where_they_are_fired(char):
+    kind = lasers.THROWN[char]
+    p, fire = player(char), lasers.fire_frame(kind, False)
+    (x, y), window = kind.ground_muzzle, fire + 6
+    grid = reach.compute(p, window, enabled={"specials"}, off=frozenset(set(moves.MOVE_KEYS) - {kind.key}))
+    assert reached(grid, x, y, window) in (fire, fire + 1)
+    vx, vy = kind.ground_speed
+    if kind.bounce != "crawl":
+        assert abs(reached(grid, x + 5 * vx, y + 5 * vy + kind.fall * 15, window) - fire - 5) <= 2
+    off = reach.compute(p, window, enabled={"specials"}, off=frozenset({kind.key}))
+    early = reach.compute(p, fire - 1, enabled={"specials"}, off=frozenset(set(moves.MOVE_KEYS) - {kind.key}))
+    assert (off != grid).any() and reached(early, x + 3, y, fire - 1) is None
+
+
+def test_a_throw_already_under_way_comes_out_sooner():
+    kind = lasers.THROWN[C.LUIGI]
+    assert lasers.frames_left(kind, 341, 5) == 12 and lasers.frames_left(kind, 341, 17) is None
+    assert lasers.frames_left(kind, 14, 1) is None and lasers.frames_left(lasers.THROWN[C.SHEIK], 342, 9) == 5
+    x, y = kind.ground_muzzle
+    grid = reach.compute(player(C.LUIGI, 341, action_frame=12), 8, enabled={"specials"})
+    assert reached(grid, x, y, 8) == 5
+
+
+def test_pills_bounce_and_stop_speeding_up():
+    kind = lasers.THROWN[C.DOC]
+    pieces = lasers.flight(kind, 14, 0.0, 6.65, 1, False, 0.0)
+    assert pieces[0][5] <= 6 and pieces[1][4] > 0                     # down for 6 frames or so, then up again
+    assert pieces[1][3] == pytest.approx(kind.ground_speed[0] * .85)
+    assert sum(p[5] for p in pieces) == kind.life
+    long = lasers.flight(kind, 14, 0.0, 6.65, 1, True, None)
+    assert long[-1][4] == -lasers.FASTEST and long[-1][7] == 0
+
+
+def test_a_jolt_follows_the_floor():
+    pieces = lasers.flight(lasers.THROWN[C.PIKACHU], 18, 0.0, 10.0, 1, True, 0.0)
+    after = [p for p in pieces if p[0] > pieces[1][0]]
+    assert all(-2 < p[2] < 14 for p in after) and after[-1][1] > 60
+
+
+def test_rising_laser_starts_lower_than_the_old_estimate():
+    """The muzzle is 9.6 above where Fox was a frame earlier, however fast he rises or falls."""
+    x, y = lasers.BLASTERS[C.FOX].air_muzzle
+    p = player(C.FOX, 344, False, y=60.0, action_frame=3, speed_y_self=0.0, off_stage=True)
+    assert (x, y) == (16.40, 9.59)
+    grid = reach.compute(p, 12, enabled={"specials"}, off=frozenset(set(moves.MOVE_KEYS) - {"neutralb"}))
+    assert (grid <= 12).any()
+
+
+# -- learning ----------------------------------------------------------------
+
+def use(learner, char=C.DK, action=50, last=30, hits=range(9, 21), after=14, skip=(), start=1, check=False, face=True):
+    way = 1 if face else -1
+    for f in [f for f in range(start, last + 1) if f not in skip]:
+        for _ in range(2):                                            # read more often than the game updates
+            x = 100.0 + way * f
+            p = player(char, action, x=x, action_frame=f, facing=face)
+            box = ((x + way * 12.0, 6.0, 5.5),) if f in hits else ()
+            learner.see([((1, 0), p, None, (), None, 0)], {(1, 0): box}, check)
+    learner.see([((1, 0), player(char, after), None, (), None, 0)], {})
+
+
+@pytest.fixture
+def table():
+    """Put libmelee's table back after a test has added to it."""
+    saved = {c: dict(v) for c, v in reach.FD.framedata.items()}
+    yield
+    for c, v in saved.items():
+        reach.FD.framedata[c] = v
+    reach.move_arrays.cache_clear()
+    reach.chain_arrays.cache_clear()
+
+
+@pytest.mark.parametrize("face", [True, False])
+def test_learns_a_missing_move(table, face):
+    assert reach.move_arrays(C.DK, 50) is None
+    before = reach.compute(player(C.DK, 20, action_frame=3), 14)
+    learner = learn.Learner()
+    use(learner, face=face)
+    data = reach.move_arrays(C.DK, 50)
+    assert active(C.DK, 50) == list(range(9, 21))
+    i = list(data[0]).index(9)
+    assert (data[3][i][0], data[4][i][0], data[5][i][0]) == (12.0, 6.0, 5.5) and data[1][i] == pytest.approx(8)
+    assert (reach.compute(player(C.DK, 20, action_frame=3), 14) <= 14).sum() > (before <= 14).sum()
+    saved = json.loads(learn.FILE.read_text())
+    assert list(saved["moves"]) == ["DK"] and "DK dash attack" not in learner.summary()
+
+
+def test_what_was_learned_is_used_next_time(table):
+    use(learn.Learner())
+    reach.FD.framedata[C.DK].pop(A(50))
+    reach.move_arrays.cache_clear()
+    assert reach.move_arrays(C.DK, 50) is None
+    learn.Learner()
+    assert active(C.DK, 50) == list(range(9, 21))
+
+
+@pytest.mark.parametrize("how", [dict(last=15), dict(skip=(10,)), dict(start=4)])
+def test_a_move_not_seen_whole_is_not_learned(table, how):
+    use(learn.Learner(), **how)
+    assert reach.move_arrays(C.DK, 50) is None
+
+
+def test_estimates_are_replaced_but_exact_moves_are_not(table):
+    learner = learn.Learner()
+    fox = reach.move_arrays(C.FOX, 56)[3].copy()
+    use(learner, C.FOX, 56, hits=range(5, 9))
+    assert (reach.move_arrays(C.FOX, 56)[3] == fox).all()
+    use(learner, C.JIGGLYPUFF, 50, hits=range(4, 15))
+    data = reach.move_arrays(C.JIGGLYPUFF, 50)
+    assert data[3][3][0] == 12.0 and reach.frames_of(C.JIGGLYPUFF, 50)[39]["iasa"]
+
+
+def test_check_against_the_game(table):
+    learner = learn.Learner()
+    data = reach.move_arrays(C.FOX, 56)
+    for f in range(1, 24):
+        i = {int(v): k for k, v in enumerate(data[0])}.get(f)
+        box = tuple((data[3][i][k], data[4][i][k], data[5][i][k]) for k in range(4) if data[6][i][k]) if i is not None else ()
+        learner.see([((1, 0), player(C.FOX, 56, action_frame=f), None, (), None, 0)], {(1, 0): box}, True)
+    learner.see([((1, 0), player(C.FOX), None, (), None, 0)], {}, True)
+    assert learner.wrong() == [] and "ok      FOX" in learn.REPORT.read_text()
+    use(learner, C.FALCO, 56, hits=range(5, 9), check=True)
+    assert learner.wrong() == [(C.FALCO, 56)] and "DIFFERS FALCO" in learn.REPORT.read_text()
+    assert "2 checked, 1 different" in learner.summary()
+
+
+def test_real_projectile_size_is_learned():
+    learner = learn.Learner()
+    see = lambda vx, r: learner.see([((1, 0), player(C.LUIGI), None, ((9.0, 8.0, vx, 0.0, 40, r, 0.0),), None, 0)], {})
+    see(3.3, 9.0)                                                     # something else he sent flying
+    assert lasers.RADII == {}
+    see(-1.2, 2.7)
+    assert lasers.RADII == {C.LUIGI: 2.7} and json.loads(learn.FILE.read_text())["radii"] == {"LUIGI": 2.7}
+
+
+def test_a_damaged_file_is_ignored():
+    learn.FILE.write_text("{not json")
+    assert learn.Learner().known == {}
+
+
+def test_overlay_learns_as_it_runs(table, monkeypatch):
+    s = overlay.Source(fake(fighters=((1, C.DK, 0.0), (2, C.FOX, 60.0))), overlay.parse(["--delay", "0"]))
+    real, now = s.game.player, [1]
+    def one(port, follower=False):
+        p = real(port, follower)
+        return player(C.DK, 50 if now[0] <= 30 else 14, action_frame=now[0]) if p and port == 1 else p
+    monkeypatch.setattr(s.game, "player", one)
+    monkeypatch.setattr(s.game, "hitboxes", lambda port, follower=False:
+                        ((12.0, 6.0, 5.5),) if port == 1 and 9 <= now[0] <= 20 else ())
+    for f in range(1, 33):
+        now[0] = f
+        s.next()
+    assert active(C.DK, 50) == list(range(9, 21)) and s.args.hitbox_note.startswith("1 learned")
+
+
+def test_every_character_has_every_normal_except_the_two_known_gaps():
+    missing = {(c, i) for c in overlay.stats.CHARACTERS for i in (50, 53, 56, 57, 60, 63, 64, 65, 66, 67, 68, 69)
+               if reach.move_arrays(c, i) is None}
+    own = {(C.PEACH, 60), (C.NESS, 60), (C.NESS, 63), (C.NESS, 64), (C.KIRBY, 50)}     # kept under other numbers
+    own |= {(C.GAMEANDWATCH, i) for i in (57, 60, 65, 67, 68)}
+    assert missing - own == {(C.BOWSER, 50), (C.DK, 50)}
+
+
+@pytest.mark.parametrize("char, where, key, first", [
+    (C.MEWTWO, "ground", "neutralb", 17), (C.KIRBY, "air", "downb", 30), (C.LUIGI, "ground", "sideb", 23),
+    (C.PIKACHU, "air", "sideb", 5), (C.ROY, "ground", "neutralb", 16), (C.MARIO, "ground", "downb", 8),
+    (C.DOC, "ground", "downb", 8), (C.POPO, "ground", "sideb", 12), (C.FOX, "ground", "upb", 20),
+    (C.JIGGLYPUFF, "ground", "sideb", 12), (C.CPTFALCON, "ground", "neutralb", 52)])
+def test_specials_start_on_the_published_frame(char, where, key, first):
+    starts = []
+    for chain in moves.SPECIALS[char][where]:
+        if moves.move_key(char, chain) == key:
+            data = reach.chain_arrays(char, tuple(chain))
+            starts += [int(t) for t, on in zip(data[0], data[6]) if on.any()]
+    assert min(starts) == first
+
+
+def test_ness_cannot_hit_with_pk_thunder_two_out_of_nowhere():
+    assert moves.SPECIALS[C.NESS]["air"] == [] and moves.move_key(C.NESS, (365,)) == "upb"

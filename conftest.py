@@ -6,6 +6,16 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
+def own_folder(monkeypatch, tmp_path):
+    """Keep what the overlay learns during a test out of the real settings folder."""
+    import lasers
+    import learn
+    monkeypatch.setattr(learn, "FILE", tmp_path / "measured.json")
+    monkeypatch.setattr(learn, "REPORT", tmp_path / "hitbox-check.txt")
+    monkeypatch.setattr(lasers, "RADII", {})
+
+
+@pytest.fixture(autouse=True)
 def tidy_windows():
     yield
     if "PySide6.QtWidgets" in sys.modules:

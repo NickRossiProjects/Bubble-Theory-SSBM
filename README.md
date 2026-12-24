@@ -77,16 +77,24 @@ runs out. The small stick shows the DI they used. *DI 100%* bent the launch as f
 "True" means possible with perfect play. SDI, platforms and walls are not predicted. Only moves ticked under
 **Moves Counted** are considered: untick **Neutral special** to ignore Fox's laser.
 
+## Hitbox data
+
+Most hitboxes come from recorded data. A few are missing or estimated, and the overlay learns those from the game the
+first time it sees the whole move. **Hitbox Data** in the settings lists what is left: use each move once in training
+mode, without cancelling it. Jigglypuff's, Luigi's and Roy's dash attacks and Roy's down air are estimates until then.
+
+**Check moves against the game** compares every move used with the game's own hitboxes, and writes the result to
+`.bubble-theory\hitbox-check.txt` in your user folder.
+
 <details>
 <summary><b>What it does not model</b></summary>
 
-- **Projectiles** are followed once they exist; only Fox's and Falco's lasers are predicted before being fired. Bounces,
-  homing, returning boomerangs and later explosions are not foreseen.
+- **Projectiles** in flight are followed for everyone. Before they are fired they are predicted for Fox, Falco, Mario,
+  Dr. Mario, Luigi, Pikachu, Pichu, Ness (PK Fire) and Sheik. Homing, returning and exploding ones are not foreseen.
 - **Movement:** landing on a platform from above, shield pushback, teetering and sloped edges are left out. Walk
   acceleration, wavedash speed and most ledge jump timings are approximate. Aerials are taken to be L-cancelled.
-- **Missing or partial moves:** Jigglypuff's and Luigi's dash attacks, Falco's grounded up-B charge, most Fire Fox and
-  Fire Bird angles, charged neutral specials, Thunder's self-hit and Kirby's copied abilities.
-- **Grab timing** for characters after the original nine has not been checked against published data.
+- **Missing or partial moves:** Bowser's and Donkey Kong's dash attacks (until learned, see below), Falco's grounded up-B
+  charge, most Fire Fox and Fire Bird angles, charged neutral specials, Thunder's self-hit and Kirby's copied abilities.
 - Hitboxes are drawn flat, without depth.
 
 </details>

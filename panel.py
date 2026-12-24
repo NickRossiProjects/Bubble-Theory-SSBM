@@ -350,6 +350,29 @@ def make_panel(args, on_close):
         box.setChecked(option not in off)
         box.toggled.connect(lambda on, o=option: toggle_option(o, on))
         movement.addWidget(box)
+
+    # -- hitbox data -------------------------------------------------------------
+    data_group = group("Hitbox Data", "data_group")
+    note2 = QtWidgets.QLabel()
+    note2.setObjectName("hitbox_note")
+    note2.setWordWrap(True)
+    data_group.addRow(note2)
+    tick = QtWidgets.QCheckBox("Check moves against the game")
+    tick.setObjectName("check_hitboxes")
+    tick.setToolTip("Writes hitbox-check.txt in the .bubble-theory folder in your user folder")
+    tick.setChecked(args.check_hitboxes)
+    tick.toggled.connect(lambda v: setattr(args, "check_hitboxes", v))
+    data_group.addRow(tick)
+
+    def refresh_note():
+        text = getattr(args, "hitbox_note", "") or "Shown once a game is running."
+        if note2.text() != text:
+            note2.setText(text)
+
+    refresh_note()
+    timer = QtCore.QTimer(panel)
+    timer.timeout.connect(refresh_note)
+    timer.start(1000)
     column.addStretch()
     panel.findChild(QtWidgets.QToolButton, "movelist_head").setChecked(True)      # starts open
 

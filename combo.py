@@ -34,8 +34,8 @@ def stun(p, shield=0):
 
 
 def counted_shots(char, shots, off):
-    """Projectiles in flight that may count: none of Fox's or Falco's lasers if their blaster is unticked."""
-    return () if "neutralb" in off and char in lasers.BLASTERS else shots
+    """Projectiles in flight that may count: none from an unticked Neutral special."""
+    return () if "neutralb" in off and char in lasers.ONLY_NEUTRAL else shots
 
 
 def flights(p, launch):
