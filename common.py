@@ -5,7 +5,7 @@ import numpy as np
 import moves
 import reach
 
-VERSION = "33.15"                     # see CHANGELOG.md
+VERSION = "33.16"                     # see CHANGELOG.md
 
 # The earliest frames in --contrast high when several characters are on screen.
 EARLY_COLOURS = {1: (255, 70, 200), 2: (40, 225, 240), 3: (255, 125, 20), 4: (190, 245, 50)}
@@ -52,6 +52,8 @@ def add_arguments(ap):
     ap.add_argument("--outline-width", type=int, default=1, help="edge thickness, 1-12")
     ap.add_argument("--di-lines", action="store_true",
                     help="draw the predicted path of characters in hitstun (also while paused)")
+    ap.add_argument("--di-ports", type=int, nargs="+", choices=(1, 2, 3, 4), default=[1, 2, 3, 4],
+                    help="whose DI lines to draw (default: all)")
     ap.add_argument("--di-step", type=int, default=5,
                     help="mark and number DI lines every this many frames of flight, 0 for none")
     ap.add_argument("--disable-moves", nargs="+", default=[], metavar="MOVE",

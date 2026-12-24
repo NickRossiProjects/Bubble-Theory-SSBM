@@ -138,20 +138,23 @@ def make_panel(args, on_close):
     heat = group("Heatmap", "heatmap_group")
     number("Frames ahead", "window", 1, 60, form=heat)
 
-    ports = QtWidgets.QHBoxLayout()
-    chosen = set(args.ports)
+    def port_ticks(name, prefix, form):
+        """One tick box per port, kept in a setting that lists the ticked ones."""
+        row, chosen = QtWidgets.QHBoxLayout(), set(getattr(args, name))
 
-    def toggle_port(port, on):
-        chosen.add(port) if on else chosen.discard(port)
-        args.ports = sorted(chosen)
+        def toggle(port, on):
+            chosen.add(port) if on else chosen.discard(port)
+            setattr(args, name, sorted(chosen))
 
-    for port in (1, 2, 3, 4):
-        box = QtWidgets.QCheckBox(f"P{port}")
-        box.setObjectName(f"port{port}")
-        box.setChecked(port in chosen)
-        box.toggled.connect(lambda on, p=port: toggle_port(p, on))
-        ports.addWidget(box)
-    heat.addRow("Ports", ports)
+        for port in (1, 2, 3, 4):
+            box = QtWidgets.QCheckBox(f"P{port}")
+            box.setObjectName(f"{prefix}{port}")
+            box.setChecked(port in chosen)
+            box.toggled.connect(lambda on, p=port: toggle(p, on))
+            row.addWidget(box)
+        form.addRow("Ports", row)
+
+    port_ticks("ports", "port", heat)
 
     contrast = QtWidgets.QComboBox()
     contrast.setObjectName("contrast")
@@ -195,6 +198,7 @@ def make_panel(args, on_close):
     lines.setChecked(args.di_lines)
     lines.toggled.connect(lambda v: setattr(args, "di_lines", v))
     di_group.addRow(lines)
+    port_ticks("di_ports", "di_port", di_group)
     number("Mark every (frames)", "di_step", 0, 60, form=di_group)
 
     # -- stun --------------------------------------------------------------------
@@ -205,6 +209,10 @@ def make_panel(args, on_close):
         tick.setChecked(getattr(args, name))
         tick.toggled.connect(lambda v, name=name: setattr(args, name, v))
         stunned.addRow(tick)
+    note = QtWidgets.QLabel("Follow-ups use the moves ticked in Moves counted.")
+    note.setObjectName("combo_note")
+    note.setWordWrap(True)
+    stunned.addRow(note)
 
     # -- picture -----------------------------------------------------------------
     picture = group("Picture", "picture_group")
@@ -347,6 +355,7 @@ def make_panel(args, on_close):
         named(QtWidgets.QGroupBox, "bubble_group").setVisible(bubbles)
         named(QtWidgets.QGroupBox, "heatmap_group").setVisible(args.display != "bubble")
         named(QtWidgets.QGroupBox, "counted_group").setVisible(args.display != "bubble" or timed or args.combo)
+        stunned.setRowVisible(note, args.combo)
         for name in ("react", "react_first"):
             first.setRowVisible(named(QtWidgets.QSpinBox, name), timed)
         on = args.second not in (0, args.me)

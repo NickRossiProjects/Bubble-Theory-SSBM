@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 
 import di
+import lasers
 import reach
 
 CELL = 1.0
@@ -30,6 +31,11 @@ def stun(p, shield=0):
     if action == reach.SHIELD_STUN and (shield or lag):
         return lag + int(shield), "shield"
     return 0, None
+
+
+def counted_shots(char, shots, off):
+    """Projectiles in flight that may count: none of Fox's or Falco's lasers if their blaster is unticked."""
+    return () if "neutralb" in off and char in lasers.BLASTERS else shots
 
 
 def flights(p, launch):

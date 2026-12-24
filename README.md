@@ -37,6 +37,7 @@ closing it quits the overlay.
 | `--window-x 10` `--window-y -20` | move the overlay window, pixels | 0 |
 | `--outline-cell 0.3` | pixel size of the edges, down to 0.1; finer than `--cell` smooths them (up to 8 frames ahead) | 0.1 |
 | `--di-lines` | predicted path of characters in hitstun, also while paused | off |
+| `--di-ports 2` | whose DI lines to draw, separately from the heatmap and bubbles | all |
 | `--di-step 10` | mark and number DI lines every this many frames, 0 for none | 5 |
 | `--disable-moves aerials upb` | leave out whole categories or single moves (also in the **Moves** section of the settings window) | none |
 | `--attacks grabs` | which ranges to draw (`both`, `hitboxes`, `grabs`) | both |
@@ -141,6 +142,8 @@ Two options in **Stun and combos** in the settings, or `--stun` and `--combo`:
     they react badly.
   - Only a new hit counts: the rest of a hitbox that already connected does not, but each kick of a
     drill does. Anything more than 10 frames after the stun is *out of reach*.
+  - Only moves ticked in **Moves counted** are considered. Untick Neutral special to leave out Fox's laser, which does
+    not stun, both in flight and not yet fired. The tick covers every character's.
   - On shield: *no gap*, or how late the next hit is.
 
 DI is still open during hitlag, so the check covers no DI and full DI both ways. After hitlag it is

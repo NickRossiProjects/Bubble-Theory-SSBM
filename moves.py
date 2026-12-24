@@ -148,7 +148,7 @@ CATEGORIES = [
     ("grabs", "Grabs", [("grab", "Standing grab"), ("dashgrab", "Dash grab")]),
     ("specials", "Specials", [("neutralb", "Neutral special"), ("sideb", "Side special"),
                               ("upb", "Up special"), ("downb", "Down special")]),
-    ("other", "Other attacks", [("dashattack", "Dash attack"), ("ledgeattack", "Ledge attack"),
+    ("other", "Other attacks", [("dashattack", "Dash attack"), ("ledgeattack", "Ledge and get-up attack"),
                                 ("projectile", "Projectiles in flight")]),
 ]
 CATEGORY_KEYS = tuple(c[0] for c in CATEGORIES)
@@ -230,6 +230,22 @@ def _later_states():
 _LATER_STATES = _later_states()
 
 
+# Attacks only ever seen already under way: get-up attacks, landing hitboxes and later parts of moves.
+_UNDER_WAY = {187: "ledgeattack", 195: "ledgeattack",
+              70: "nair", 71: "fair", 72: "bair", 73: "uair", 74: "dair"}
+_SWORD_DANCE = {**dict.fromkeys((352, 355, 357, 360, 361, 362, 363, 364, 365, 366), "sideb"), 344: "neutralb"}
+_CHARACTER_UNDER_WAY = {
+    C.MARTH: _SWORD_DANCE, C.ROY: _SWORD_DANCE,
+    C.SHEIK: {354: "sideb", 359: "upb"},
+    C.JIGGLYPUFF: {350: "neutralb", 358: "neutralb", 367: "upb", 368: "upb"},
+    C.CPTFALCON: {350: "sideb"},
+    C.PEACH: {369: "upb", 370: "upb"},
+    C.LINK: {341: "fsmash"}, C.YLINK: {341: "fsmash"},
+    C.PIKACHU: {361: "downb", 365: "downb"}, C.PICHU: {361: "downb", 365: "downb"},
+    C.GAMEANDWATCH: {350: "nair", 351: "bair", 352: "uair"},
+}
+
+
 def move_key(char, chain):
     """Which move a chain (or a single action ID) belongs to, or None if it is not listed."""
     first = chain[0]
@@ -244,7 +260,8 @@ def move_key(char, chain):
     for key, ids in _SPECIAL_KEYS.get(char, {}).items():
         if first in ids:
             return key
-    return _NORMAL_KEY.get(first) or _LATER_STATES.get(char, {}).get(first)
+    return (_NORMAL_KEY.get(first) or _LATER_STATES.get(char, {}).get(first)
+            or _CHARACTER_UNDER_WAY.get(char, {}).get(first) or _UNDER_WAY.get(first))
 
 
 def expand(disabled):

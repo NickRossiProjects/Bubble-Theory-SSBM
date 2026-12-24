@@ -421,7 +421,7 @@ def test_panel_sections_fold():
         assert all(body.isAncestorOf(c) and not c.isVisible() for c in controls)
         head = w.findChild(QtWidgets.QToolButton, name + "_head")
         head.setChecked(True)
-        assert all(c.isVisible() for c in controls) and w.height() > closed
+        assert all(c.isVisible() for c in controls) and w.height() >= closed    # may fill the screen
         head.setChecked(False)
         app.processEvents()
         assert w.height() <= closed + 2

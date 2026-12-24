@@ -5,6 +5,7 @@ import pytest
 
 import combo
 import di
+import moves
 import overlay
 import reach
 from test_overlay import fake, launched, player
@@ -197,3 +198,69 @@ def test_the_check_never_holds_up_the_heatmap(monkeypatch):
     assert s.drawn and s.checking and not s.checking.done()
     gate.set()
     s.close()
+
+
+def test_blaster_tick_covers_lasers_in_flight():
+    laser = ((-20.0, 8.0, 7.0, 0.0, 30, 2.5, 0.0),)
+    assert combo.counted_shots(FOX, laser, {"upb"}) == laser
+    assert combo.counted_shots(FOX, laser, {"neutralb"}) == combo.counted_shots(FALCO, laser, {"neutralb"}) == ()
+    assert combo.counted_shots(melee.Character.LINK, laser, {"neutralb"}) == laser      # could be a boomerang
+
+
+@pytest.mark.parametrize("in_flight", [False, True])
+def test_only_ticked_moves_count(monkeypatch, in_flight):
+    """Falco is far away: only a laser gets there in time."""
+    def ask(*off, x=110.0):
+        s = stunned(monkeypatch, "--combo", *(["--disable-moves", *off] if off else []))
+        real = s.game.player
+        def one(port, follower=False):
+            p = real(port, follower)
+            return player(FALCO, 88, x=x, hitstun_frames_left=28) if p and port == 2 else p
+        monkeypatch.setattr(s.game, "player", one)
+        if in_flight:
+            monkeypatch.setattr(s.game, "projectiles", lambda port: [
+                (1, 60.0, 8.0, 7.0, 0.0, 30.0, ((60.0, 8.0, 2.5),))] if port == 1 else [])
+        s.next()
+        return s.verdicts[(2, 0)][0]
+    assert ask() == combo.TRUE and ask("neutralb") == combo.NO
+    assert ask("neutralb", x=10.0) == combo.TRUE                       # other moves still count
+    assert ask(*moves.CATEGORY_KEYS, x=10.0) == combo.NO
+
+
+def test_di_ports_are_their_own_setting():
+    for flags, drawn in ((["--ports", "2"], True), (["--di-ports", "1", "--ports", "2"], True),
+                         (["--di-ports", "2"], False), (["--di-ports", "2", "--display", "bubble"], False)):
+        s = overlay.Source(launched(5.0), overlay.parse(["--delay", "0", "--di-lines", *flags]))
+        s.next()
+        assert bool(s.lines) is drawn, flags
+
+
+def test_new_settings_in_the_panel(monkeypatch):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    from PySide6 import QtWidgets
+    import panel
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    args = overlay.parse(["--combo"])
+    box = panel.make_panel(args, lambda: None)
+    box.show()
+    box.findChild(QtWidgets.QCheckBox, "di_port1").setChecked(False)
+    assert args.di_ports == [2, 3, 4] and args.ports == [1, 2, 3, 4]
+    box.findChild(QtWidgets.QCheckBox, "port2").setChecked(False)
+    assert args.di_ports == [2, 3, 4] and args.ports == [1, 3, 4]
+    note = box.findChild(QtWidgets.QLabel, "combo_note")
+    assert note.isVisible()
+    box.findChild(QtWidgets.QCheckBox, "combo").setChecked(False)
+    assert not note.isVisible() and app
+
+
+def test_no_attack_under_way_slips_past_the_ticks():
+    everything = moves.expand(moves.CATEGORY_KEYS)
+    for char in overlay.stats.CHARACTERS:
+        for action in melee.Action:
+            data = reach.move_arrays(char, action.value)
+            if data is None or not data[6].any():
+                continue
+            if action.name != "TAUNT_RIGHT":                          # Luigi's, which has no tick
+                assert moves.move_key(char, (action.value,)) in moves.MOVE_KEYS, (char, action)
+            grid = reach.compute(player(char, action.value, action.value < 65, y=0.0), 12, off=everything)
+            assert grid.min() == reach.NEVER, (char, action)

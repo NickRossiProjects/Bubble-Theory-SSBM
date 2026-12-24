@@ -356,8 +356,9 @@ class Source:
         # The bubble needs both players, so the port ticks only choose whose heatmap is drawn.
         shown = set(self.args.ports)
         a = self.args
+        flying = set(a.di_ports) if a.di_lines else set()
         only_ticked = a.display == "heatmap" and not (a.stun or a.combo)
-        for port in sorted(shown if only_ticked else {1, 2, 3, 4}):
+        for port in sorted(shown | flying if only_ticked else {1, 2, 3, 4}):
             p = g.player(port)
             if p and p.character in stats.CHARACTERS:
                 values = g.stats_at(g.fighter(port))
@@ -369,7 +370,7 @@ class Source:
                     values = g.stats_at(g.fighter(port, follower=True))
                     players.append(((port, 1), nana, values, (), self.edges(port, nana, True),
                                     g.shield_stun(port, True)))
-                launch = g.launch(port) if a.combo or a.di_lines and port in shown else None
+                launch = g.launch(port) if a.combo or port in flying else None
                 if launch:
                     launches[port] = launch
         self.falling = live
@@ -430,6 +431,7 @@ class Source:
             _, foe, values, shots, edges, stun = next(q for q in players if q[0] == by)
             launch = launches.get(key[0]) if key[1] == 0 else None
             paths, spent = combo.flights(p, launch), self.contacts.get(by, (0, None))[1]
+            shots = combo.counted_shots(foe.character, shots, off)
             # A true follow-up is nearly always an early one, so look a short way first: it is much quicker.
             full = min(left + combo.SHORT, combo.LONGEST)
             for ahead in sorted({min(full, combo.SOON), full}):
@@ -496,7 +498,7 @@ class Source:
             self.two.clear()
             return None
         cam, players, launches = self.delayed(now, time.monotonic())
-        flying = [l for port, l in launches.items() if self.args.di_lines and port in self.args.ports]
+        flying = [l for port, l in launches.items() if self.args.di_lines and port in self.args.di_ports]
         self.lines = [line for launch in flying for line in di.paths(launch)]
         self.marks = [((l.x, l.y), di.box(l)) for l in flying]
         self.stuns = []

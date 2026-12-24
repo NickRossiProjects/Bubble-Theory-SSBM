@@ -648,7 +648,8 @@ class Planner:
                         np.broadcast_to(r[frame, box], ok.shape)[ok], t[:, frame][ok])
 
     def allows(self, chain):
-        return moves.move_key(self.p.character, chain) not in self.off
+        key = moves.move_key(self.p.character, chain)
+        return key not in self.off if key else not self.off      # no tick of its own: only when all are on
 
     def target(self, chain):
         """Which canvas a move belongs on: grabs can be kept apart from strikes."""
