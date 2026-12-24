@@ -411,6 +411,10 @@ def test_panel_sections_fold():
     args = overlay.parse([])
     w = panel.make_panel(args, lambda: None)
     w.show()
+    moves_head = w.findChild(QtWidgets.QToolButton, "movelist_head")
+    assert moves_head.isChecked() and w.findChild(QtWidgets.QWidget, "move_aerials").isVisible()     # starts open
+    moves_head.setChecked(False)
+    app.processEvents()
     closed = w.height()
     for name, inside in (("sizing", ("show_frame", "scale", "window_width", "auto_shape", "cover")),
                          ("detail", ("outline_width", "outline_cell", "cell")),

@@ -366,6 +366,7 @@ def make_panel(args, on_close):
         box.toggled.connect(lambda on, o=option: toggle_option(o, on))
         movement.addWidget(box)
     column.addStretch()
+    panel.findChild(QtWidgets.QToolButton, "movelist_head").setChecked(True)      # starts open
 
     def show_relevant(*_):
         """Only settings that do something in the current mode."""
