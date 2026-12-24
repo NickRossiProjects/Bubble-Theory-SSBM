@@ -2,6 +2,7 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.39** A new display, "Reach Overlap": only the area that both characters could hit within the frames ahead.
 - **v33.38** "Reaction or Read?" labels only attacks that threatened you, from their real hitboxes, facing and movement, and
   says whether each would have hit. Needs SLP Analyzer 1.14 for the usual share.
 - **v33.37** "Play Style": labels each attack as walling, running in, up close, bait and punish or whiff punish, and shows

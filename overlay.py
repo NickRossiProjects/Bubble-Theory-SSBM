@@ -379,7 +379,7 @@ class Bubble:
         others = {k: p for k, p in current.items() if k[0] != self.port()}
         habits, borrowed = bubble.habits_for(self.habits, me.character.value) if me else (None, None)
         self.kind = (a.bubble if a.bubble in ("answers", "style") else "habits" if a.bubble == "habits" and habits else "time")
-        if a.display == "heatmap" or me is None or not (others or self.kind == "habits"):
+        if not common.bubbles(a.display) or me is None or not (others or self.kind == "habits"):
             self.size, self.said, self.were = None, None, {}
             return
         port = bubble.nearest(me, others)
@@ -488,6 +488,8 @@ class Source:
         self.contacts = {}                      # attacker -> (move, its frame when it last connected)
         self.verdicts = {}                      # stunned character -> (verdict, words)
         self.stuns = []                         # (port, player, frames left, kind)
+        self.overlap = None                     # the last overlap drawn: (what it was made from, image, place)
+        self.overlapping = None                 # whether there is any, or None in the other displays
         self.one, self.two = Bubble(args), Bubble(args, second=True)
 
     def close(self):
@@ -507,7 +509,7 @@ class Source:
         shown = set(self.args.ports)
         a = self.args
         flying = set(a.di_ports) if a.di_lines else set()
-        only_ticked = a.display == "heatmap" and not (a.stun or a.combo or a.trail)
+        only_ticked = not common.bubbles(a.display) and not (a.stun or a.combo or a.trail)
         for port in sorted(shown | flying if only_ticked else {1, 2, 3, 4}):
             p = g.player(port)
             if p and p.character in stats.CHARACTERS:
@@ -615,7 +617,7 @@ class Source:
             if not cached or cached[0] != key:
                 facing = [(b, spans) for b, at, spans in timed if at != port[0]]
                 skip = bubble.harmless(p.character)
-                if display != "heatmap" and facing:
+                if common.bubbles(display) and facing:
                     grid = reach.compute(p, max(s for _, spans in facing for s in spans), values, enabled, bubble.CELL,
                                          off=off | skip, projectiles=() if skip else shots, edges=edges, stun=stun)
                     for b, spans in facing:
@@ -625,6 +627,10 @@ class Source:
                     return port, cached[1], p, cached[2]
                 grid, grabs = reach.compute(p, window, values, enabled, cell, split_grabs=True,
                                             off=off, projectiles=shots, edges=edges, stun=stun)
+                if display == "overlap":                          # put together below, once everyone's is known
+                    grid = common.select(grid, grabs, attacks, False)[0]
+                    cached = self.cache[port] = (key, np.zeros((0, 0, 4), np.uint8), (0, 0, 0, 0), grid)
+                    return port, cached[1], p, cached[2]
                 grid, grabs = common.select(grid, grabs, attacks, purple)
                 image, *place = common.heat_rgba(grid, window, contrast,
                                                  port[0] if several else None, alpha,
@@ -633,7 +639,23 @@ class Source:
             return port, cached[1], p, cached[2]
 
         # Several characters are worked out side by side.
-        return list(self.workers.map(one, players) if len(players) > 1 else map(one, players))
+        drawn = list(self.workers.map(one, players) if len(players) > 1 else map(one, players))
+        if display != "overlap":
+            self.overlapping = None
+            return drawn
+        reaches = [(port, p, self.cache[port][3]) for port, _, p, _ in drawn if port[0] in shown]
+        self.overlapping = False
+        if len({port[0] for port, *_ in reaches}) < 2:
+            return drawn
+        key = [(self.cache[port][0], p.position.x, p.position.y) for port, p, _ in reaches]
+        if not self.overlap or self.overlap[0] != key:
+            grid = common.overlap([(port[0], p.position.x, p.position.y, g) for port, p, g in reaches], cell)
+            image, *place = common.heat_rgba(grid, window, contrast, None, alpha, show, width, None, detail, crop_only=True)
+            self.overlap = key, image, place
+        _, image, place = self.overlap
+        self.overlapping = bool(image.size)
+        first = reaches[0][0]                                     # it is drawn from the first one's position
+        return [(port, image if port == first else empty, p, place if port == first else at) for port, empty, p, at in drawn]
 
     def delayed(self, now, read_at):
         """The newest reading that is at least `delay` game frames old."""
@@ -994,6 +1016,8 @@ def make_widget(source, args, pid=None):
                 painter.drawText(at, text)
             notes = [f"P{b.port()}: {note}" if len(showing) > 1 else note
                      for b in (source.one, source.two) for note in b.notes]
+            if source.overlapping is not None and args.display == "overlap":
+                notes.insert(0, f"{'Both can hit here' if source.overlapping else 'No overlap'} within {args.window}f")
             for row, text in enumerate(notes, len(named)):
                 at = QtCore.QPointF(x + 10, y + 26 + 18 * row)
                 painter.setPen(QtGui.QColor(0, 0, 0))

@@ -104,7 +104,7 @@ def make_panel(args, on_close):
 
     top = QtWidgets.QFormLayout()
     column.addLayout(top)
-    choice("Display", "display", (("Reach Heatmap", "heatmap"), ("Player Bubble", "bubble"),
+    choice("Display", "display", (("Reach Heatmap", "heatmap"), ("Reach Overlap", "overlap"), ("Player Bubble", "bubble"),
                                   ("Both", "both")), top)
 
     # -- player bubble ---------------------------------------------------------
@@ -395,7 +395,7 @@ def make_panel(args, on_close):
 
     def show_relevant(*_):
         """Only settings that do something in the current mode."""
-        bubbles, timed = args.display != "heatmap", args.bubble == "time"
+        bubbles, timed = common.bubbles(args.display), args.bubble == "time"
         timing = args.bubble in ("time", "answers")
         named = lambda kind, name: content.findChild(kind, name)
         named(QtWidgets.QGroupBox, "bubble_group").setVisible(bubbles)

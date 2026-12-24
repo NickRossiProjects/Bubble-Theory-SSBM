@@ -5,7 +5,7 @@ import numpy as np
 import moves
 import reach
 
-VERSION = "33.38"                     # see CHANGELOG.md
+VERSION = "33.39"                     # see CHANGELOG.md
 
 # The earliest frames in --contrast high when several characters are on screen.
 EARLY_COLOURS = {1: (255, 70, 200), 2: (40, 225, 240), 3: (255, 125, 20), 4: (190, 245, 50)}
@@ -40,8 +40,8 @@ def add_arguments(ap):
                     help="hide the reach heatmap while a true combo is on screen")
     ap.add_argument("--check-hitboxes", action="store_true",
                     help="compare the recorded hitboxes of every move used with the game's own")
-    ap.add_argument("--display", choices=("heatmap", "bubble", "both"), default="heatmap",
-                    help="the reach heatmap, your own bubble, or both")
+    ap.add_argument("--display", choices=("heatmap", "overlap", "bubble", "both"), default="heatmap",
+                    help="the reach heatmap, only where both characters' reach overlaps, your own bubble, or heatmap and bubble")
     ap.add_argument("--me", type=int, choices=(1, 2, 3, 4), default=1, help="port the bubble goes on (default 1)")
     ap.add_argument("--player", default="me",
                     help="whose data shapes the bubble: me, or a connect code the Bubble Theory SLP Analyzer was run for")
@@ -118,6 +118,32 @@ def line_width(args):
 
 def enabled(args):
     return frozenset() if "all" in args.disable else reach.ALL - set(args.disable)
+
+
+def bubbles(display):
+    """Whether this display includes the player bubble."""
+    return display in ("bubble", "both")
+
+
+def overlap(reaches, cell):
+    """The frame by which at least two players can hit each point, on the first one's grid.
+
+    reaches: (port, x, y, grid of the earliest frame each point can be hit). Ice Climbers share a port.
+    """
+    _, x0, y0, first = reaches[0]
+    height, width = first.shape
+    ports = {}
+    for port, x, y, grid in reaches:
+        dx, dy = round((x - x0) / cell), round((y - y0) / cell)
+        moved = np.full_like(first, reach.NEVER)
+        rows, cols = slice(max(dy, 0), min(height + dy, height)), slice(max(dx, 0), min(width + dx, width))
+        if rows.start < rows.stop and cols.start < cols.stop:
+            moved[rows, cols] = grid[rows.start - dy:rows.stop - dy, cols.start - dx:cols.stop - dx]
+        ports[port] = np.minimum(ports[port], moved) if port in ports else moved
+    soonest = second = np.full_like(first, reach.NEVER)
+    for grid in ports.values():
+        soonest, second = np.minimum(soonest, grid), np.minimum(second, np.maximum(soonest, grid))
+    return second
 
 
 def select(strikes, grabs, attacks, purple):

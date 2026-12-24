@@ -867,7 +867,7 @@ def test_menu_choices_are_capitalized_and_still_set_the_option():
     find = lambda name: w.findChild(QtWidgets.QComboBox, name)
     assert find("contrast").currentText() == "Bands" and find("cover").currentText() == "Screen"
     for name, choices in (("contrast", ("normal", "high", "bands")), ("show", ("fill", "outline", "both")),
-                          ("cover", ("game", "window", "screen")), ("display", ("heatmap", "bubble", "both")),
+                          ("cover", ("game", "window", "screen")), ("display", ("heatmap", "overlap", "bubble", "both")),
                           ("bubble", ("habits", "answers", "style", "time")), ("attacks", ("both", "hitboxes", "grabs"))):
         box = find(name)
         assert all(word[0].isupper() or word == "or" for i in range(box.count()) for word in box.itemText(i).split())
@@ -876,3 +876,44 @@ def test_menu_choices_are_capitalized_and_still_set_the_option():
             box.setCurrentIndex(i)
             seen.append(getattr(args, name))
         assert sorted(seen) == sorted(choices) and app
+
+
+def test_overlap_is_where_both_can_hit():
+    never = reach.NEVER
+    a, b = np.full((40, 60), never, np.uint16), np.full((40, 60), never, np.uint16)
+    a[10:20, 20:40], b[10:20, 20:40] = 3, 5
+    both = common.overlap([(1, 0.0, 0.0, a), (2, 10.0, 2.0, b)], 1.0)            # port 2 stands 10 right and 2 up
+    want = np.full_like(a, never)
+    want[12:20, 30:40] = 5                                                       # the later of the two
+    assert (both == want).all()
+    assert (common.overlap([(1, 0.0, 0.0, a), (1, 0.0, 0.0, b)], 1.0) == never).all()          # Ice Climbers: one player
+    assert (common.overlap([(1, 0.0, 0.0, a), (2, 500.0, 0.0, b)], 1.0) == never).all()        # far apart
+    three = common.overlap([(1, 0.0, 0.0, a), (2, 0.0, 0.0, b), (3, 0.0, 0.0, b + 1 * (b < never))], 1.0)
+    assert three[15, 30] == 5                                                    # the first two to get there
+
+
+def overlapping(gap, *options):
+    fox, falco = melee.Character.FOX, melee.Character.FALCO
+    s = overlay.Source(fake(0x02, ((1, fox, 0.0), (2, falco, float(gap)))), overlay.parse(
+        ["--delay", "0", "--display", "overlap", "--window", "12", *options]))
+    return s, s.next()
+
+
+def test_overlap_display():
+    s, (_, layers) = overlapping(30)
+    assert [bool(image.size) for _, image, *_ in layers] == [True, False] and s.overlapping is True
+    alone = overlay.Source(fake(0x02, ((1, melee.Character.FOX, 0.0), (2, melee.Character.FALCO, 30.0))),
+                           overlay.parse(["--delay", "0", "--window", "12"])).next()[1]
+    drawn = lambda layer: np.count_nonzero(layer[1][..., 3])
+    assert 0 < drawn(layers[0]) < min(map(drawn, alone))                         # smaller than either reach
+    far, (_, none) = overlapping(200)
+    assert not any(image.size for _, image, *_ in none) and far.overlapping is False
+    one, _ = overlapping(30, "--ports", "1")
+    assert one.overlapping is False
+
+
+def test_overlap_follows_when_only_the_second_player_moves():
+    s, (_, before) = overlapping(30)
+    s.game = fake(0x02, ((1, melee.Character.FOX, 0.0), (2, melee.Character.FALCO, 36.0)))
+    after = s.next()[1]
+    assert np.count_nonzero(after[0][1][..., 3]) < np.count_nonzero(before[0][1][..., 3])
