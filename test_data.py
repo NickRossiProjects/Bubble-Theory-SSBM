@@ -23,7 +23,7 @@ def active(char, action):
 
 @pytest.mark.parametrize("char, action, frames", [
     (C.JIGGLYPUFF, 50, range(4, 15)), (C.LUIGI, 50, (4, 10, 16, 22, 29, 37)), (C.MARIO, 50, range(6, 26)),
-    (C.YOSHI, 50, range(10, 24)), (C.ROY, 50, range(12, 16)), (C.ROY, 69, range(7, 11))])
+    (C.YOSHI, 50, range(10, 24)), (C.ROY, 50, range(12, 16)), (C.BOWSER, 50, range(10, 18)), (C.DK, 50, range(9, 21)), (C.ROY, 69, range(7, 11))])
 def test_filled_in_moves_hit_on_the_published_frames(char, action, frames):
     assert active(char, action) == list(frames)
 
@@ -103,9 +103,14 @@ def use(learner, char=C.DK, action=50, last=30, hits=range(9, 21), after=14, ski
 
 
 @pytest.fixture
-def table():
-    """Put libmelee's table back after a test has added to it."""
+def table(monkeypatch):
+    """As if Donkey Kong's dash attack were still missing and Luigi's an estimate. Puts the table back afterwards."""
     saved = {c: dict(v) for c, v in reach.FD.framedata.items()}
+    del reach.FD.framedata[C.DK][learn.melee.Action(50)]
+    monkeypatch.setattr(learn.hitdata, "LAST_HIT", {(C.DK, 50): 20, (C.LUIGI, 50): 37})
+    monkeypatch.setattr(learn.hitdata, "ESTIMATED", {(C.LUIGI, 50)})
+    reach.move_arrays.cache_clear()
+    reach.chain_arrays.cache_clear()
     yield
     for c, v in saved.items():
         reach.FD.framedata[c] = v
@@ -211,6 +216,22 @@ def test_drift_is_not_part_of_an_aerial(table):
     assert active(C.ROY, 69) == [7, 8, 9, 10] and not data[1].any()
 
 
+def test_a_reading_that_straddles_two_frames_is_not_learned_from(table, monkeypatch):
+    """Bowser's last hitbox was lost like that: the frame was read, then the hitboxes after it had ended."""
+    s, count, seen = overlay.Source(fake(), overlay.parse(["--delay", "0"])), iter([5, 5, 6, 7, 8, 8]), []
+    monkeypatch.setattr(s.game, "frames", lambda: next(count))
+    monkeypatch.setattr(s.learner, "see", lambda *a: seen.append(1))
+    for want in (1, 1, 2):
+        s.next()
+        assert len(seen) == want
+
+
+def test_a_move_built_in_since_is_not_replaced_by_an_old_file():
+    learn.FILE.write_text(json.dumps({"moves": {"BOWSER": {"50": {"10": [0, 0, [[1, 1, 1]]], "11": [0, 0, []]}}}, "radii": {}}))
+    learner = learn.Learner()
+    assert not learner.known and active(C.BOWSER, 50) == list(range(10, 18)) and "No gaps" in learner.summary()
+
+
 def test_checking_keeps_the_measurements(table):
     learner = learn.Learner()
     use(learner, C.FALCO, 56, hits=range(5, 9), check=True)
@@ -257,12 +278,12 @@ def test_overlay_learns_as_it_runs(table, monkeypatch):
     assert active(C.DK, 50) == list(range(9, 21)) and s.args.hitbox_note.startswith("1 learned")
 
 
-def test_every_character_has_every_normal_except_the_two_known_gaps():
+def test_every_character_has_every_normal():
     missing = {(c, i) for c in overlay.stats.CHARACTERS for i in (50, 53, 56, 57, 60, 63, 64, 65, 66, 67, 68, 69)
                if reach.move_arrays(c, i) is None}
     own = {(C.PEACH, 60), (C.NESS, 60), (C.NESS, 63), (C.NESS, 64), (C.KIRBY, 50)}     # kept under other numbers
     own |= {(C.GAMEANDWATCH, i) for i in (57, 60, 65, 67, 68)}
-    assert missing - own == {(C.BOWSER, 50), (C.DK, 50)}
+    assert missing == own and not learn.hitdata.ESTIMATED and not learn.hitdata.LAST_HIT
 
 
 @pytest.mark.parametrize("char, where, key, first", [

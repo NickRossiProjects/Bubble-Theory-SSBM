@@ -474,6 +474,7 @@ class Source:
         g = self.game
         if g.mode() not in memory.OFFLINE_MODES:
             return None
+        began = g.frames()
         cam = g.camera()
         players, launches, boxes = [], {}, {}
         live = {}
@@ -502,7 +503,9 @@ class Source:
                     if nana:
                         boxes[port, 1] = g.hitboxes(port, follower=True)
         self.falling = live
-        return (cam, players, launches, boxes, g.frames()) if cam and players else None
+        count = g.frames()
+        self.steady = began == count           # the game did not move on while it was being read
+        return (cam, players, launches, boxes, count) if cam and players else None
 
     def edges(self, port, p, follower=False):
         """The surface underfoot, relative to the character."""
@@ -661,7 +664,8 @@ class Source:
             self.one.clear()
             self.two.clear()
             return None
-        self.learner.see(now[1], now[3], self.args.check_hitboxes)
+        if self.steady:
+            self.learner.see(now[1], now[3], self.args.check_hitboxes)
         self.args.hitbox_note = self.learner.summary()
         cam, players, launches, _, count = self.delayed(now, time.monotonic())
         if not (self.args.trail or self.args.di_lines):

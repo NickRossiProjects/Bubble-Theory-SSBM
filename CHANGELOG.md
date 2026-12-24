@@ -2,6 +2,8 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.46** The dash attacks of Bowser, Donkey Kong, Luigi and Roy, measured in the real game, are built in. No normal attack
+  is missing or estimated any more. A reading that straddles two frames is no longer learned from.
 - **v33.45** Learning hitboxes from the game now works when frames are missed, by joining several uses of a move, and shows
   how many frames are to go. Measured in the real game and built in: Jigglypuff's dash attack and Roy's down air. Checking
   moves also saves what it measured, stages of longer moves included.

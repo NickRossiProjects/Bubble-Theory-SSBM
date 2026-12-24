@@ -93,9 +93,9 @@ runs out. The small stick shows the DI they used. *DI 100%* bent the launch as f
 
 ## Hitbox data
 
-Most hitboxes come from recorded data. A few are missing or estimated, and the overlay learns those from the game
-itself. **Hitbox Data** in the settings lists what is left: use each move a few times in training mode, without cancelling
-it, until it leaves the list. Luigi's and Roy's dash attacks are estimates until then.
+Most hitboxes come from recorded data. The six normal attacks that were missing from it have been measured in the game
+itself. Any other move without hitboxes, such as Kirby's Hammer, is learned once the overlay has seen all of it, which can
+take a few uses. **Hitbox Data** in the settings lists what it has learned.
 
 **Check Moves Against the Game** compares every move used with the game's own hitboxes, and writes the result to
 `hitbox-check.txt` in `.bubble-theory` in your user folder. What it measured goes in `checked-moves.json` beside it.
@@ -107,8 +107,7 @@ it, until it leaves the list. Luigi's and Roy's dash attacks are estimates until
   Dr. Mario, Luigi, Pikachu, Pichu, Ness (PK Fire) and Sheik. Homing, returning and exploding ones are not foreseen.
 - **Movement:** landing on a platform from above, shield pushback, teetering and sloped edges are left out. Walk
   acceleration, wavedash speed and most ledge jump timings are approximate. Aerials are taken to be L-cancelled.
-- **Missing or partial moves:** Bowser's and Donkey Kong's dash attacks (until learned, see below), Falco's grounded up-B
-  charge, most Fire Fox and Fire Bird angles, charged neutral specials, Thunder's self-hit and Kirby's copied abilities.
+- **Missing or partial moves:** Falco's grounded up-B charge, most Fire Fox and Fire Bird angles, charged neutral specials, Thunder's self-hit and Kirby's copied abilities.
 - Hitboxes are drawn flat, without depth.
 
 </details>

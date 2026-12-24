@@ -6,6 +6,7 @@ has been seen, the move is saved and used from then on.
 """
 import json
 import math
+import statistics
 from pathlib import Path
 
 import melee
@@ -72,7 +73,8 @@ class Learner:
             saved = json.loads(self.path.read_text(encoding="utf-8"))
             for name, states in saved.get("moves", {}).items():
                 for action, frames in states.items():
-                    self.use(melee.Character[name], int(action), {int(f): tuple(v) for f, v in frames.items()})
+                    if needed(melee.Character[name], int(action)):         # it may have been built in since
+                        self.use(melee.Character[name], int(action), {int(f): tuple(v) for f, v in frames.items()})
             for name, radius in saved.get("radii", {}).items():
                 lasers.RADII[melee.Character[name]] = float(radius)
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -149,8 +151,7 @@ class Learner:
         if part["frames"] and not shared:
             return                                     # nothing to line the two uses up by
         if shared:                                     # each use is measured from where it was first seen
-            f = min(shared)
-            dx, dy = (part["frames"][f][k] - frames[f][k] for k in (0, 1))
+            dx, dy = (statistics.median(part["frames"][f][k] - frames[f][k] for f in shared) for k in (0, 1))
             frames = {f: (x + dx, y + dy, circles) for f, (x, y, circles) in frames.items()}
         part["frames"] = {**mend(frames), **part["frames"]}
         if then in NATURAL:                            # it ran its course
