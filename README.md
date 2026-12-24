@@ -35,7 +35,7 @@ closing it quits the overlay.
 | `--cover screen` | size the overlay to the whole monitor instead of Dolphin's window | game |
 | `--window-width 110` `--window-height 95` | resize the overlay window, percent | 100, 90.6 |
 | `--window-x 10` `--window-y -20` | move the overlay window, pixels | 0 |
-| `--outline-cell 0.3` | pixel size of the edges, down to 0.1; finer than `--cell` smooths them (up to 8 frames ahead) | 0.1 |
+| `--outline-cell 0.3` | pixel size of the edges, down to 0.1; finer than `--cell` smooths them (up to 10 frames ahead) | 0.1 |
 | `--di-lines` | predicted path of characters in hitstun, also while paused | off |
 | `--di-ports 2` | whose DI lines to draw, separately from the heatmap and bubbles | all |
 | `--di-step 10` | mark and number DI lines every this many frames, 0 for none | 5 |
@@ -157,9 +157,9 @@ Landing ends the check, since they can tech. The **Moves counted** settings appl
 aerials only, or leave out a move you would not use.
 
 **Leave true combos on screen** (`--trail`) records combos that really happened and leaves them on the stage,
-following the camera. Each hit shows the hitboxes that were out when it landed, in the attacker's port colour,
-with its number and name; untick **Show hitboxes** (`--no-trail-hitboxes`) to leave the circles out. The coloured line is where the victim really went, SDI and DI included, going from yellow to violet as
-the stun runs out (a line that stops while still yellow was hit with time to spare); tick **Show the path without DI**
+following the camera. Each hit has its number and name; tick **Show Successful Hitboxes** (`--trail-hitboxes`) to add the hitboxes
+that were out when it landed, in the attacker's port colour. The coloured line is where the victim really went, SDI and DI included, going from yellow to violet as
+the stun runs out (a line that stops while still yellow was hit with time to spare); tick **Show trajectory for No DI**
 (`--trail-no-di`) to add a faint line for where that hit would have sent them with neither. **Hide the heatmap
 while a combo is shown** (`--trail-alone`) clears the reach heatmap until the combo goes away; with **Keep for**
 on *until next* that is until the next match, so set a few seconds to get it back sooner. Hits count while the victim is still in hitstun or held in

@@ -223,9 +223,9 @@ def make_panel(args, on_close):
     keep = content.findChild(QtWidgets.QSpinBox, "trail_keep")
     keep.setSpecialValueText("until next")
     extras = []
-    for name, text in (("trail_hitboxes", "Show hitboxes"),
+    for name, text in (("trail_hitboxes", "Show Successful Hitboxes"),
                        ("trail_alone", "Hide the heatmap while a combo is shown"),
-                       ("trail_no_di", "Show the path without DI")):
+                       ("trail_no_di", "Show trajectory for No DI")):
         tick = QtWidgets.QCheckBox(text)
         tick.setObjectName(name)
         tick.setChecked(getattr(args, name))

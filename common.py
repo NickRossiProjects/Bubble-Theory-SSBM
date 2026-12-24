@@ -1,13 +1,11 @@
 """Command line options and colouring shared by the overlay and the replay viewer."""
-import argparse
-
 import cv2
 import numpy as np
 
 import moves
 import reach
 
-VERSION = "33.21"                     # see CHANGELOG.md
+VERSION = "33.22"                     # see CHANGELOG.md
 
 # The earliest frames in --contrast high when several characters are on screen.
 EARLY_COLOURS = {1: (255, 70, 200), 2: (40, 225, 240), 3: (255, 125, 20), 4: (190, 245, 50)}
@@ -19,7 +17,8 @@ DI_COLOURS = {"none": (255, 255, 255), "max": (0, 230, 255), "stick": (255, 240,
 STUN_COLOURS = ((0, (125, 75, 255)), (15, (255, 90, 200)), (30, (255, 225, 60)))
 ECB_COLOUR = (60, 255, 120)
 GRAB_COLOUR = (160, 40, 255)          # purple
-FINE_WINDOW = 8                       # longest look-ahead with the finest pixels and smoothing
+FINE_WINDOW = 8                       # longest look-ahead with the finest pixels
+SMOOTH_WINDOW = 10                    # longest look-ahead with smoothed edges
 PORT_COLOURS = {1: (235, 55, 55), 2: (60, 125, 255), 3: (245, 195, 30), 4: (45, 200, 90)}
 
 
@@ -35,8 +34,8 @@ def add_arguments(ap):
                     help="seconds a finished combo stays, 0 for until the next one (default)")
     ap.add_argument("--trail-no-di", action="store_true",
                     help="also show, faintly, where each hit would have gone without DI")
-    ap.add_argument("--trail-hitboxes", action=argparse.BooleanOptionalAction, default=True,
-                    help="show the hitboxes of each hit in a true combo (default: on)")
+    ap.add_argument("--trail-hitboxes", action="store_true",
+                    help="show the hitboxes that landed in a true combo")
     ap.add_argument("--trail-alone", action="store_true",
                     help="hide the reach heatmap while a true combo is on screen")
     ap.add_argument("--display", choices=("heatmap", "bubble", "both"), default="heatmap",
@@ -104,7 +103,7 @@ def cell(args):
 
 def detail(args):
     """How many outline pixels fit across one heatmap pixel."""
-    if args.window > FINE_WINDOW:                # no time to spare for smoothing
+    if args.window > SMOOTH_WINDOW:              # no time to spare for smoothing
         return 1
     return max(1, min(4, int(np.ceil(2 * cell(args) / args.outline_cell - 0.02)) / 2))
 
