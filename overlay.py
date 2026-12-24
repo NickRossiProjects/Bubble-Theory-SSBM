@@ -26,6 +26,7 @@ import memory
 import panel
 import reach
 import stats
+import styles
 import trail
 import waiting
 
@@ -340,7 +341,7 @@ class Bubble:
         self.player = self.wanted()             # "me" or a connect code
         data = bubble.players().get(self.player, {})
         self.habits, self.times = bubble.habits_in(data), bubble.reactions(data)
-        self.usual = data.get("answers")
+        self.usual, self.data = data.get("answers"), data
         self.said = None
 
     def clear(self):
@@ -352,6 +353,8 @@ class Bubble:
         self.me = None                          # where to put it
         self.flash = None                       # (frames I took, could it be a reaction, what I did), just now
         self.answers = answers.Answers()
+        self.style = styles.Styles()
+        self.mix = None                         # ({style: share this game}, attacks, {style: usual share}, name)
 
     def port(self):
         """The port it sits on, or 0 for none."""
@@ -367,14 +370,15 @@ class Bubble:
         """Move the bubble towards its newest shape and see where the opponent stands. count: the game's frame."""
         now, a = time.monotonic(), self.args
         passed = 1 / 60 if self.eased is None else now - self.eased
-        self.eased, self.bubble, self.notes, self.flash = now, None, [], None
+        self.eased, self.bubble, self.notes, self.flash, self.mix = now, None, [], None, None
         if self.wanted() != self.player:             # changed in the settings window
             self.load()
             self.answers.reset()
+            self.style.reset()
         me = current.get((self.port(), 0))
         others = {k: p for k, p in current.items() if k[0] != self.port()}
         habits, borrowed = bubble.habits_for(self.habits, me.character.value) if me else (None, None)
-        self.kind = ("answers" if a.bubble == "answers" else "habits" if a.bubble == "habits" and habits else "time")
+        self.kind = (a.bubble if a.bubble in ("answers", "style") else "habits" if a.bubble == "habits" and habits else "time")
         if a.display == "heatmap" or me is None or not (others or self.kind == "habits"):
             self.size, self.said, self.were = None, None, {}
             return
@@ -384,6 +388,9 @@ class Bubble:
             if borrowed is not None:
                 self.notes.append(f"No habits saved for {me.character.name} yet: using "
                                   f"{melee.Character(borrowed).name} habits")
+            return
+        if self.kind == "style":
+            self.follow_style(me, others, now, count)
             return
         if self.kind == "answers":
             self.follow_answers(me, others, now, count)
@@ -401,6 +408,17 @@ class Bubble:
         spot = others[port].position.x, others[port].position.y + bubble.CHEST
         inside = [shape is not None and bubble.contains(shape, spot) for shape in (quick, typical)]
         self.bubble = quick, typical, inside.index(True) if any(inside) else 2
+
+    def follow_style(self, me, others, now, count):
+        """How I bring my attacks: a label on each, and this game's mix next to my usual one."""
+        self.style.update(now, count, me, others)
+        kind = self.style.shown(now)
+        if kind:
+            self.flash, self.me = (styles.NAMES[kind].upper(), styles.COLOURS[kind]), me
+        usual = bubble.styles_in(self.data, me.character.value)
+        self.mix = *self.style.mix(), usual, f"P{self.port()} {me.character.name}"
+        if not usual:
+            self.notes.append(f"No usual play style saved for {me.character.name} yet: run the latest SLP Analyzer")
 
     def follow_answers(self, me, others, now, count):
         """What to say when I answer an attack: whether I can have been reacting."""
@@ -942,7 +960,10 @@ def make_widget(source, args, pid=None):
                     rows.append((f"Follow-up: {words}", 0.026, combo.COLOURS[verdict]))
                 sign(player, rows)
             for b in (source.one, source.two):
-                if b.flash:
+                if b.flash and b.kind == "style":
+                    words, tint = b.flash
+                    sign(b.me, [(words, 0.03, tuple(min(255, c + 60) for c in tint))])
+                elif b.flash:
                     took, could, did = b.flash
                     tint = bubble.COLOURS[2] if could else bubble.COLOURS[1]
                     sign(b.me, [(f"{took}f", 0.05, tint), (
@@ -972,6 +993,41 @@ def make_widget(source, args, pid=None):
                 painter.drawText(at + QtCore.QPointF(1, 1), text)
                 painter.setPen(QtGui.QColor(255, 255, 255))
                 painter.drawText(at, text)
+            mixes = [b.mix for b in (source.one, source.two) if b.mix]
+            if mixes:
+                self.play_style(painter, mixes, x + 10, y + 26 + 18 * (len(named) + len(notes)))
+
+        def play_style(self, painter, mixes, left, top):
+            """A small table: each style's share this game, with a tick at the usual share."""
+            names, bar, row = 114, 92, 17
+            block = names + bar + 88
+            painter.setPen(QtCore.Qt.NoPen)
+            painter.setBrush(QtGui.QColor(12, 14, 20, 200))
+            painter.drawRoundedRect(QtCore.QRectF(left - 4, top - 10, block + 8, len(mixes) * (row * 6 + 10) + 4), 6, 6)
+            painter.setBrush(QtCore.Qt.NoBrush)
+            most = max([0.5] + [v for share, _, usual, _ in mixes for v in (*share.values(), *usual.values())])
+            for share, n, usual, who in mixes:
+                painter.setPen(QtGui.QColor(255, 255, 255))
+                painter.drawText(QtCore.QPointF(left + 2, top + 5), f"{who}: {n} attack{'' if n == 1 else 's'}")
+                painter.setPen(QtGui.QColor(170, 176, 190))
+                painter.drawText(QtCore.QPointF(left + names + bar + 6, top + 5), "now")
+                if usual:
+                    painter.drawText(QtCore.QPointF(left + names + bar + 44, top + 5), "usual")
+                for i, kind in enumerate(styles.STYLES, 1):
+                    y0, begin = top + 5 + row * i, left + names
+                    colour = QtGui.QColor(*styles.COLOURS[kind])
+                    painter.fillRect(QtCore.QRectF(left + 2, y0 - 9, 9, 9), colour)
+                    painter.setPen(QtGui.QColor(255, 255, 255))
+                    painter.drawText(QtCore.QPointF(left + 16, y0), styles.NAMES[kind])
+                    painter.fillRect(QtCore.QRectF(begin, y0 - 9, bar, 9), QtGui.QColor(255, 255, 255, 26))
+                    painter.fillRect(QtCore.QRectF(begin, y0 - 9, bar * share[kind] / most, 9), colour)
+                    painter.drawText(QtCore.QPointF(begin + bar + 6, y0), f"{share[kind]:.0%}" if n else "–")
+                    if kind in usual:
+                        painter.fillRect(QtCore.QRectF(begin + bar * usual[kind] / most - 1, y0 - 11, 2, 13),
+                                         QtGui.QColor(255, 255, 255))
+                        painter.setPen(QtGui.QColor(170, 176, 190))
+                        painter.drawText(QtCore.QPointF(begin + bar + 44, y0), f"{usual[kind]:.0%}")
+                top += row * 6 + 10
 
     return Overlay()
 

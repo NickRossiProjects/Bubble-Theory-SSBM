@@ -47,6 +47,10 @@ A bubble around you, sized by how you really play. It needs the
 - **Reaction or Read?** has no ring. After an opponent attacks within 45 units, it shows how many frames you took to attack,
   grab, shield, jump or dodge. Sooner than your quickest reaction, it was a read or already decided. Later, it could be a
   reaction. It says nothing if you were already attacking, got hit first or only moved about. Projectiles are left out.
+- **Play Style** has no ring. It labels each attack in neutral, and shows this game's mix with a white tick at the usual
+  share. *Walling*: from range, holding ground or backing off. *Running in*: moving towards them. *Up close*: already near.
+  *Whiff punish*: their attack missed first. *Bait and punish*: the same, after backing off. It reads movement, not intent.
+  Grabs, shines and projectiles are left out.
 - **Reaction Time** follows what the opponent could do right now, so it changes while you stand still. Fox's laser is left
   out, because it does not stun. **Try Other Reaction Times** replaces your measured ones until you untick it.
 

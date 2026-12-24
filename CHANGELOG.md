@@ -2,6 +2,8 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.37** "Play Style": labels each attack as walling, running in, up close, bait and punish or whiff punish, and shows
+  the mix this game next to the usual one, for one or both players. Needs SLP Analyzer 1.13 for the usual mix.
 - **v33.36** "Reaction or Read?" appears far more often: it counts attacks, grabs, shields, jumps and dodges, on the ground
   and in the air. "Where Attacks Work" is gone, so Spacing Habits is the default again.
   The icon is the pink bubble at every size.

@@ -77,6 +77,14 @@ punishes at that distance, with small samples pulled towards your average.
 "Reaction or read?" counts how soon you attack, grab, shield, jump or dodge after their attack begins. Sooner than your quickest reaction, it cannot have
 been a reaction. Later, it may have been one, or a plan you were going to carry out anyway.
 
+## How "play style" works
+
+Each attack you start in neutral is one of five styles. If their attack's hitbox came out within 50 units and missed, yours is
+a *whiff punish*, or a *bait and punish* if you had backed off more than 8 units first. Otherwise it is *running in* if you
+move more than 10 units towards them from 5 frames before it starts to 10 after, *up close* if you were within 20 units, and
+*walling* if you were farther away or backing off. These limits are choices (`events.py`), so trust the mix more than any
+single attack.
+
 ## How "when you decide" works
 
 While you are free on the ground in neutral, each frame carries some chance that you stop moving

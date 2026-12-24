@@ -437,6 +437,25 @@ def works_section(games, char, findings):
     return out + table(["Distance", "Attacks", "Hit", "Punished", "What works best there (hits)"], rows)
 
 
+STYLE_WORDS = {"wall": ("Walling", "from range, holding your ground or backing off"),
+               "in": ("Running in", "moving towards them as it starts"),
+               "close": ("Up close", "already near them, without moving in"),
+               "bait": ("Bait and punish", "you back off, their attack misses, then you attack"),
+               "punish": ("Whiff punish", "their attack misses and you attack, without backing off first")}
+
+
+def style_section(games):
+    m = outcomes.play_style(games)
+    if m is None:
+        return "<p>Not enough attacks in neutral yet.</p>"
+    rows = [[f"<b>{STYLE_WORDS[k][0]}</b>: {STYLE_WORDS[k][1]}", int(n),
+             f'<td class="n">{pc(share)} <small>{pc(lo)}–{pc(hi)}</small></td>', cell(round(n * hit), n), cell(round(n * lost), n)]
+            for k, (share, lo, hi, n, hit, lost) in m.items()]
+    return ("<p>How you bring your attacks in neutral, judged by how you were moving and what they had just done. Grabs, "
+            "shines and projectiles are left out. This reads movement, not intent: a badly spaced aerial can look like "
+            "walling.</p>" + table(["Style", "Attacks", "Share", "Hit", "Punished"], rows))
+
+
 def answer_section(games, e):
     a = outcomes.answers(games, e["first"] if e.get("ok") else None)
     if a is None:
@@ -648,6 +667,7 @@ content="width=device-width,initial-scale=1"><title>{esc(title)}</title><style>{
 {dates[-1]}, {sum(g['minutes'] for g in games) / 60:.1f} hours of play. Most common opponents: {esc(who)}.</p>{whose}
 <section><h2>What stands out</h2><ul>{"".join(f"<li>{f}</li>" for f in findings) or "<li>Nothing clear yet.</li>"}</ul></section>
 <section><h2>Where your attacks work</h2>{works}</section>
+<section><h2>Play style</h2>{style_section(games)}</section>
 <section><h2>Decisions by spacing</h2>{habit}</section>
 <section><h2>When you decide</h2>{when}</section>
 <section><h2>Reaction window</h2>{pooled}{react}</section>

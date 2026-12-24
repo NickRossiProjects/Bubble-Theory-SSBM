@@ -10,6 +10,9 @@ opponent starts something.
 answers: no rings. When you do something after an opponent's attack, how many frames it took: too soon
 to be a reaction, or late enough that it could be one.
 
+style: no rings. How each attack was brought: walling, running in, up close, or punishing a miss, and the
+mix this game next to the usual one.
+
 time: how close the nearest opponent can be before you cannot react, from your reaction times and
 what they can do from their current state.
     red      they can land something before even your quickest reactions
@@ -89,6 +92,13 @@ def habits_in(data):
     """{character id: habits} for the characters there are enough games with."""
     found = data.get("habits")
     return {int(c): h for c, h in found.items()} if isinstance(found, dict) else {}
+
+
+def styles_in(data, char):
+    """{style: usual share} for this character, or {}."""
+    found = data.get("styles")
+    found = found.get(str(char)) if isinstance(found, dict) else None
+    return found if isinstance(found, dict) else {}
 
 
 def label(kind, state, outer_known=True):

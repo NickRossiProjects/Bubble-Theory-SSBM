@@ -318,7 +318,7 @@ def test_panel_shows_only_what_matters(monkeypatch):
     assert seen("bubble_group") and not any(map(seen, ("heatmap_group", "counted_group", "react", "player2")))
     pick("bubble", 1)                                            # reaction or read
     assert seen("times1") and not seen("react") and not seen("counted_group")
-    pick("bubble", 2)                                            # reaction time
+    pick("bubble", 3)                                            # reaction time
     box.findChild(QtWidgets.QSpinBox, "second").setValue(2)
     assert all(map(seen, ("counted_group", "times1", "other_times", "player2", "times2"))) and not seen("react")
     pick("display", 0)                                           # heatmap

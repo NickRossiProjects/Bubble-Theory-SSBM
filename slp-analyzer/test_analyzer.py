@@ -214,6 +214,26 @@ def test_share_of_early_answers():
     assert outcomes.answers(games[:2]) is None and outcomes.answers(games, 4)["early"] == 0
 
 
+def test_play_style():
+    me, op = P(), P()
+    op.x[:] = 30
+    me.state[60:88], me.age[60:88] = 57, np.arange(1, 29)
+    look = lambda: [events.STYLES[r[0]] for r in events.styles(me, op, events.attacks(me, op, 80))]
+    assert look() == ["wall"]
+    op.state[40:68], op.age[40:68] = 57, np.arange(1, 29)
+    assert look() == ["punish"]
+    me.x[:32] = 12                                                    # stood closer until just before their attack
+    assert look() == ["bait"]
+
+
+def test_play_style_shares():
+    import outcomes
+    games = [{"styles": [[0, 1, 0]] * 3 + [[1, 0, 1]] * 7}] * 40
+    m = outcomes.play_style(games)
+    assert abs(m["wall"][0] - .3) < 1e-9 and m["wall"][4] == 1 and m["in"][5] == 1 and m["bait"][0] == 0
+    assert outcomes.play_style(games[:5]) is None
+
+
 def test_version_is_in_the_changelog():
     import pathlib
     import ranges

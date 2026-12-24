@@ -7,7 +7,7 @@ from collections import defaultdict
 
 import numpy as np
 
-from events import ANSWERS, BAND, STEPS
+from events import ANSWERS, BAND, STEPS, STYLES
 
 PAYS = .10                     # hitting this much more often than being punished counts as paying off
 MIN_ATTACKS, MIN_NEAR, MIN_MOVE, MIN_ANSWERS, DRAWS, PRIOR = 300, 25, 25, 40, 300, 15
@@ -85,3 +85,19 @@ def answers(games, quickest=None):
             kinds[kind] = [int(mine.sum()), round(float(soon[mine].mean()), 3)]
     return {"n": len(rows), "limit": limit, "early": round(float(soon.mean()), 3), "kinds": kinds,
             "early_won": won(soon & striking), "late_won": won(~soon & striking)}
+
+
+def play_style(games):
+    """{style: [share, low, high, times, share that hit, share punished]}, or None with too few attacks."""
+    each = np.zeros((len(games), len(STYLES), 3))
+    for g, game in enumerate(games):
+        for k, hit, lost in game["styles"]:
+            each[g, k] += 1, hit, lost
+    total = each.sum(0)
+    if total[:, 0].sum() < MIN_ATTACKS:
+        return None
+    rng = np.random.default_rng(6)
+    draws = [each[rng.integers(0, len(games), len(games)), :, 0].sum(0) for _ in range(DRAWS)]
+    low, high = np.percentile([d / max(d.sum(), 1) for d in draws], [2.5, 97.5], 0)
+    return {k: [float(v) for v in (n / total[:, 0].sum(), low[i], high[i], n, hit / max(n, 1), lost / max(n, 1))]
+            for i, (k, (n, hit, lost)) in enumerate(zip(STYLES, total))}

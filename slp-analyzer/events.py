@@ -502,6 +502,55 @@ def answers(me, op):
     return out
 
 
+# -- play style: how each attack was brought ----------------------------------------
+# The overlay's styles.py does the same live; test_styles.py keeps the two in step.
+
+STYLES = ("wall", "in", "close", "bait", "punish")
+BEFORE, AFTER = 5, 10          # frames around the start of an attack over which my movement is measured
+INTO, BACK_OFF, NEARBY = 10.0, 8.0, 20.0     # units: moving in, backing off before a bait, already close
+RETREAT, LOOK_BACK, LATER = 4.0, 20, 8       # units; frames of backing off, up to this long after they start
+NEAR_ME, LONGEST, SPARE = 50.0, 60, 10       # their miss: units away, frames since it began, and after it ended
+NO_STYLE = (*GRABS, "downb", "neutralb")     # shines and projectiles are not brought to anyone
+
+
+def style_of(travel, distance, missed, backed):
+    """travel: units I moved towards them. missed: their attack had just missed. backed: units I backed off before it."""
+    if missed:
+        return "bait" if backed > BACK_OFF else "punish"
+    if travel > INTO:
+        return "in"
+    return "wall" if distance > NEARBY or travel < -RETREAT else "close"
+
+
+def styles(me, op, moves):
+    """[style, whether it hit, whether it was punished] for each attack I started in neutral."""
+    n, out, theirs = len(me.state), [], []
+    touch = (me.hitlag > 0) & (op.hitlag > 0)
+    for _, s, e in instances(op):
+        live = next((i for i in range(s, e) if op.boxes.get(int(op.state[i]), {}).get(int(round(op.age[i])))), None)
+        if live is not None:
+            while e < n - 1 and op.state[e] in AERIAL_LANDINGS:
+                e += 1
+            theirs.append((s, live, e))
+    for a in moves:
+        s = a["f"]
+        if not a["neutral"] or a["move"] in NO_STYLE or s < BEFORE or s + AFTER >= n:
+            continue
+        side = np.sign(op.x[s] - me.x[s]) or 1
+        travel = side * (me.x[s + AFTER] - me.x[s - BEFORE])
+        last = next((t for t in reversed(theirs) if t[0] < s), None)
+        missed, backed = False, 0.0
+        if last and last[1] < s <= last[2] + SPARE and s - last[0] <= LONGEST and not touch[last[0]:s].any():
+            f = last[0]
+            missed = np.hypot(op.x[f] - me.x[f], op.y[f] - me.y[f]) <= NEAR_ME
+            side = np.sign(op.x[f] - me.x[f]) or 1
+            backed = max(-side * (me.x[f + k] - me.x[max(f + k - LOOK_BACK, 0)]) for k in (0, min(LATER, s - f)))
+        hit = a["outcome"] == "hit"
+        kind = style_of(travel, np.hypot(op.x[s] - me.x[s], op.y[s] - me.y[s]), missed, backed)
+        out.append([STYLES.index(kind), int(hit), int(a["punished"] and not hit)])
+    return out
+
+
 def extract(path, code):
     me, op, info = load(path, code)
     if me is None:
@@ -511,5 +560,5 @@ def extract(path, code):
             "minutes": len(me.state) / 3600, "attacks": moves, "exec": execution(me, op),
             "stimuli": stimuli(me, op), "decisions": decisions(me, op, moves),
             "habits": habits(me, op, EDGE.get(info["stage"], 80)),
-            "answers": answers(me, op),
+            "answers": answers(me, op), "styles": styles(me, op, moves),
             "picking": picking(me, op, EDGE.get(info["stage"], 80))}

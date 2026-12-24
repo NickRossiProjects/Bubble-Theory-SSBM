@@ -1,5 +1,7 @@
 # Changelog
 
+- **1.13** Play style: how often you wall, run in, stay close, bait or punish a miss, and how each goes. Feeds the overlay
+  (v33.37 or later).
 - **1.12** "Reaction or read?" counts shields, jumps, grabs and dodges as well as attacks, on the ground and in the air.
   Icon: the pink bubble at every size.
 - **1.11** Where your attacks work, by distance and move, and how many of your answers to an attack were too soon to be a
