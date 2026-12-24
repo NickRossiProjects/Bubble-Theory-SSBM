@@ -3,6 +3,7 @@
 Frames, sizes and damage are published (SmashWiki, FightCore). How far each move travels was measured from
 replays, and matches the recorded data exactly for the characters that have both. Where a hitbox sits:
 
+  measured   read from the game (Jigglypuff's dash attack, Roy's down air)
   exact      placed relative to the character, or shared with a twin whose recorded moves match
   estimated  worked out from which attacks hit and missed in replays, or taken from a similar character
 
@@ -14,10 +15,10 @@ import math
 from melee import Action, Character as C
 
 DASH_ATTACK, DAIR = 50, 69
-ESTIMATED = {(C.JIGGLYPUFF, DASH_ATTACK), (C.ROY, DASH_ATTACK), (C.ROY, DAIR), (C.LUIGI, DASH_ATTACK)}
+ESTIMATED = {(C.ROY, DASH_ATTACK), (C.LUIGI, DASH_ATTACK)}
 
 # The last frame each of these can hit on, so that a move cut short is not taken for a whole one. (Published.)
-LAST_HIT = {(C.JIGGLYPUFF, DASH_ATTACK): 14, (C.LUIGI, DASH_ATTACK): 37, (C.ROY, DASH_ATTACK): 15, (C.ROY, DAIR): 10,
+LAST_HIT = {(C.LUIGI, DASH_ATTACK): 37, (C.ROY, DASH_ATTACK): 15,
             (C.BOWSER, DASH_ATTACK): 17, (C.DK, DASH_ATTACK): 20}
 
 # Distance travelled by the end of each frame.
@@ -29,6 +30,28 @@ _LUIGI = (.7, 1.4, 2.1, 2.9, 3.6, 4.4, 5.1, 5.9, 6.7, 7.4, 8.2, 8.9, 9.6, 10.4, 
           27.5, 27.9, 28.3, 28.7, 29.1, 29.4, 29.8, 30.1, 30.5, 30.8, 31.0, 31.3, 31.5, 31.7, 31.9, 32.1, 32.2, 32.4,
           32.5, 32.7, 32.7, 32.7, 32.7, 32.7, 32.7)
 _YOSHI = (.7, 2.3, 3.7, 4.3, 4.7, 5.8, 8.3, 11.4, 14.4, 16.7, 18.4, 20.0, 21.6, 23.0, 24.4, 25.6) + (26.8,) * 27
+
+
+# Read from the game itself with learn.py: {frame: circles}.
+_PUFF_DASH = {
+    4: ((4.628, 8.726, 4.6872),),
+    5: ((4.9, 8.489, 4.6872),),
+    6: ((4.885, 8.472, 4.6872),),
+    7: ((4.864, 8.467, 4.6872),),
+    8: ((4.863, 8.465, 4.6872),),
+    9: ((4.842, 8.456, 4.6872),),
+    10: ((4.843, 8.43, 4.6872),),
+    11: ((4.85, 8.38, 4.6872),),
+    12: ((4.858, 8.296, 4.6872),),
+    13: ((4.865, 8.169, 4.6872),),
+    14: ((4.865, 8.169, 4.6872),),
+}
+_ROY_DAIR = {
+    7: ((11.465, -1.14, 3.5154), (5.925, 0.908, 4.2966), (2.866, 3.997, 3.1248), (2.499, 9.9, 2.3436),),
+    8: ((-1.97, -6.116, 3.5154), (-1.542, -0.226, 4.2966), (0.062, 3.797, 3.1248), (2.576, 9.547, 2.3436),),
+    9: ((-10.641, -0.118, 3.5154), (-6.117, 3.67, 4.2966), (-2.365, 5.699, 3.1248), (2.429, 9.294, 2.3436),),
+    10: ((-13.498, 6.132, 3.5154), (-7.8, 7.675, 4.2966), (-3.49, 7.701, 3.1248), (2.083, 9.11, 2.3436),),
+}
 
 
 def row(circles=(), dx=0.0, dy=0.0, iasa=False):
@@ -66,28 +89,16 @@ def twin(source, sizes=(), later=0, iasa=None, last=None):
     return {f: r for f, r in out.items() if last is None or f <= last}
 
 
-def _tip(frames):
-    """Roy's down air reaches along the sword where Marth's fourth hitbox is on his body."""
-    for r in frames.values():
-        if r["hitbox_4_status"]:
-            x, y = r["hitbox_1_x"], r["hitbox_1_y"]
-            along = x - r["hitbox_2_x"], y - r["hitbox_2_y"]
-            size = math.hypot(*along) or 1.0
-            r.update(hitbox_4_x=x + along[0] / size * 5.4684, hitbox_4_y=y + along[1] / size * 5.4684, hitbox_4_size=3.5154)
-    return frames
-
-
 def install(data):
     """Add what is missing to libmelee's table, {character: {action: {frame: row}}}."""
     dash, dair = Action(DASH_ATTACK), Action(DAIR)
-    front = ((5.7, 5.0, 4.6872),)
     new = {
-        (C.JIGGLYPUFF, dash): rows(_PUFF, {f: front for f in range(4, 15)}, 39),
+        (C.JIGGLYPUFF, dash): rows(_PUFF, _PUFF_DASH, 39),
         (C.LUIGI, dash): rows(_LUIGI, {f: ((7.812, 7.812, 3.906),) for f in (4, 10, 16, 22, 29, 37)}, 59),
         (C.YOSHI, dash): rows(_YOSHI, {f: ((9.316, 5.988, 5.0778), (.996, 5.988, 4.6872)) for f in range(10, 24)}, 42),
         (C.MARIO, dash): twin(data[C.DOC][dash]),
         (C.ROY, dash): twin(data[C.MARTH][dash], (3.906, 3.906, 2.3436, 2.7342), iasa=40, last=57),
-        (C.ROY, dair): _tip(twin(data[C.MARTH][dair], (4.2966, 3.1248, 2.3436), later=1, iasa=64, last=68)),
+        (C.ROY, dair): rows((0.0,) * 68, _ROY_DAIR, 64),
     }
     for (char, action), frames in new.items():
         if not data[char].get(action):

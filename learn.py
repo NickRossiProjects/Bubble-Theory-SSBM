@@ -1,7 +1,8 @@
 """Learns hitboxes from the game itself, for moves whose data is missing or estimated, and checks the rest.
 
-Whenever a fighter uses such a move, its hitboxes are read frame by frame, relative to the fighter. Once every
-frame of the move has been seen without a gap, it is saved and used from then on.
+Whenever a fighter uses such a move, its hitboxes are read frame by frame, relative to the fighter. A reading now
+and then comes too late for its frame, so what several uses of the move showed is put together. Once every frame
+has been seen, the move is saved and used from then on.
 """
 import json
 import math
@@ -16,6 +17,8 @@ import reach
 
 FILE = Path.home() / ".bubble-theory" / "measured.json"
 REPORT = FILE.with_name("hitbox-check.txt")
+CHECKED = FILE.with_name("checked-moves.json")
+AERIALS = range(65, 70)
 CLOSE = 1.0                    # a recorded circle this near the real one counts as right
 FIRST_STATE = 44               # jab; everything before it is movement or being hit
 NATURAL = {14, 29, 30, 31, 32, 33, 34, 35, 39, 40}    # standing, falling or crouching: the move ran its course
@@ -26,6 +29,25 @@ def needed(char, action):
     """Whether the overlay has no hitboxes of its own for this state, or only an estimate."""
     data = reach.move_arrays(char, action)
     return (char, action) in hitdata.ESTIMATED or data is None or not data[6].any()
+
+
+def mend(frames):
+    """Put right positions that were read before the game had moved the fighter on for that frame.
+
+    frames: {frame: (x, y, circles relative to the fighter)}.
+    """
+    out = dict(frames)
+    for f, (x, y, circles) in frames.items():
+        if f - 1 not in frames or f + 1 not in frames:
+            continue
+        (x0, y0, old), (x1, y1, _) = frames[f - 1], frames[f + 1]
+        if math.dist((x, y), (x0, y0)) > .001 or math.dist((x0, y0), (x1, y1)) < .2:
+            continue
+        mx, my = (x0 + x1) / 2, (y0 + y1) / 2
+        behind = len(circles) == len(old) and all(math.dist(c, o) < .01 for c, o in zip(circles, old))
+        out[f] = mx, my, old if behind else [[cx + x - mx, cy + y - my, r] for cx, cy, r in circles]
+    return {f: (round(x, 3), round(y, 3), [[round(v, 4) for v in c] for c in circles])
+            for f, (x, y, circles) in out.items()}
 
 
 def rows(frames):
@@ -45,6 +67,7 @@ class Learner:
     def __init__(self, path=None):
         path = path or FILE
         self.path, self.known, self.using, self.checked = Path(path), {}, {}, {}
+        self.parts = {}                                # (character, state) -> the frames seen so far, over several uses
         try:
             saved = json.loads(self.path.read_text(encoding="utf-8"))
             for name, states in saved.get("moves", {}).items():
@@ -56,11 +79,14 @@ class Learner:
             pass                                       # nothing saved yet, or not readable: learn again
 
     def use(self, char, action, frames):
+        frames = mend(frames)
+        if action in AERIALS:                          # how they drifted is not part of the move
+            frames = {f: (0.0, 0.0, circles) for f, (_, _, circles) in frames.items()}
         old = reach.frames_of(char, action)
         new = rows(frames)
-        for f, r in old.items():                       # keep when it can be interrupted, and any later frames
-            if f in new:
-                new[f]["iasa"] = r["iasa"]
+        for f, r in old.items():                       # keep how far it travels, when it can be interrupted,
+            if f in new:                               # and any later frames
+                new[f].update({k: r[k] for k in ("iasa", "locomotion_x", "locomotion_y")})
             elif f > max(frames):
                 new[f] = dict(r)
         reach.FD.framedata[char][melee.Action(action)] = new
@@ -92,20 +118,19 @@ class Learner:
             else:
                 if old is None:
                     old = self.using[key] = {"char": p.character, "action": action, "frame": frame, "frames": {},
-                                             "at": (p.position.x, p.position.y), "whole": frame <= 1, "check": check}
+                                             "at": (p.position.x, p.position.y), "check": check, "jumped": False}
                 self.watch(old, p, boxes.get(key, ()))
             self.see_shot(p, shots)
 
     def watch(self, use, p, circles):
         frame, face = p.action_frame, 1 if p.facing else -1
-        if frame > use["frame"] + 1:
-            use["whole"] = False                       # a frame went by unseen
         use["frame"] = max(use["frame"], frame)
-        if frame in use["frames"]:                     # the same frame again, or frozen in hitlag
+        if frame < 1 or p.hitlag_left > 0 and frame in use["frames"]:
             return
         x, y = p.position.x, p.position.y
         if math.dist((x, y), use["at"]) > 80:
-            use["whole"] = False
+            use["jumped"] = True
+        # The last reading of a frame is the safest: the first may come before the game has moved everything.
         use["frames"][frame] = (round((x - use["at"][0]) * face, 3), round(y - use["at"][1], 3),
                                 [[round((cx - x) * face, 3), round(cy - y, 3), round(r, 4)] for cx, cy, r in circles])
 
@@ -113,15 +138,57 @@ class Learner:
         """A move has ended. then: the state that followed it."""
         char, action, frames = use["char"], use["action"], use["frames"]
         live = [f for f, (_, _, circles) in frames.items() if circles]
-        if not live:
+        if use["jumped"]:
             return
+        if use["check"] and live:
+            self.compare(char, action, mend(frames), live)
+        if not (use["check"] or needed(char, action)) or action in self.known.get(char, {}) and not use["check"]:
+            return
+        part = self.parts.setdefault((char, action), {"frames": {}, "end": None})
+        shared = part["frames"].keys() & frames.keys()
+        if part["frames"] and not shared:
+            return                                     # nothing to line the two uses up by
+        if shared:                                     # each use is measured from where it was first seen
+            f = min(shared)
+            dx, dy = (part["frames"][f][k] - frames[f][k] for k in (0, 1))
+            frames = {f: (x + dx, y + dy, circles) for f, (x, y, circles) in frames.items()}
+        part["frames"] = {**mend(frames), **part["frames"]}
+        if then in NATURAL:                            # it ran its course
+            part["end"] = max(part["end"] or 0, max(frames))
+        self.settle(char, action, part)
         if use["check"]:
-            self.compare(char, action, frames, live)
-        last = hitdata.LAST_HIT.get((char, action))    # cut short, it would look as if the rest had no hitboxes
-        complete = max(frames) > last if last else then in NATURAL and max(live) < max(frames)
-        if use["whole"] and complete and needed(char, action) and action not in self.known.get(char, {}):
-            self.use(char, action, frames)
-            self.save()
+            self.save_checked()
+
+    def missing(self, char, action):
+        """Frames of a move not seen yet, or None while it is not known how long it is."""
+        part = self.parts.get((char, action))
+        last = hitdata.LAST_HIT.get((char, action))
+        end = last + 1 if last else part and part["end"]
+        return [f for f in range(2, end + 1) if not part or f not in part["frames"]] if end else None
+
+    def settle(self, char, action, part):
+        """Take a move into use once all of it has been seen."""
+        frames, end = part["frames"], part["end"]
+        live = [f for f, (_, _, circles) in frames.items() if circles]
+        if not live or self.missing(char, action) != [] or not needed(char, action) or action in self.known.get(char, {}):
+            return
+        if (char, action) not in hitdata.LAST_HIT and max(live) >= end:
+            return
+        self.use(char, action, frames)
+        self.save()
+
+    def save_checked(self):
+        """Everything measured while checking, so that a move that differs need not be done again."""
+        out = {}
+        for (char, action), part in self.parts.items():
+            if any(circles for _, _, circles in part["frames"].values()):
+                out.setdefault(char.name, {})[str(action)] = {"ran its course": part["end"], "frames": {
+                    str(f): part["frames"][f] for f in sorted(part["frames"])}}
+        try:
+            CHECKED.parent.mkdir(parents=True, exist_ok=True)
+            CHECKED.write_text(json.dumps(out), encoding="utf-8")
+        except OSError:
+            pass
 
     def compare(self, char, action, frames, live):
         """How far the recorded hitboxes are from the real ones on each frame they are out."""
@@ -160,9 +227,13 @@ class Learner:
         learned = sum(len(v) for v in self.known.values())
         text = f"{learned} learned from the game. " if learned else ""
         if left:
-            names = ", ".join(f"{NAMES.get(c, c.name.title())} {'down air' if a == hitdata.DAIR else 'dash attack'}"
-                              for c, a in left)
-            text += f"Not exact yet: {names}. Use one once in training mode and it is learned"
+            def name(char, action):
+                label = f"{NAMES.get(char, char.name.title())} {'down air' if action == hitdata.DAIR else 'dash attack'}"
+                gaps = self.missing(char, action) if (char, action) in self.parts else None
+                return label + (f" ({len(gaps)} frames to go)" if gaps else "")
+
+            names = ", ".join(name(c, a) for c, a in left)
+            text += f"Not exact yet: {names}. Use each a few times in training mode until it leaves this list"
         else:
             text += "No gaps left that are known"
         if self.checked:

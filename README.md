@@ -93,12 +93,12 @@ runs out. The small stick shows the DI they used. *DI 100%* bent the launch as f
 
 ## Hitbox data
 
-Most hitboxes come from recorded data. A few are missing or estimated, and the overlay learns those from the game the
-first time it sees the whole move. **Hitbox Data** in the settings lists what is left: use each move once in training
-mode, without cancelling it. Jigglypuff's, Luigi's and Roy's dash attacks and Roy's down air are estimates until then.
+Most hitboxes come from recorded data. A few are missing or estimated, and the overlay learns those from the game
+itself. **Hitbox Data** in the settings lists what is left: use each move a few times in training mode, without cancelling
+it, until it leaves the list. Luigi's and Roy's dash attacks are estimates until then.
 
 **Check Moves Against the Game** compares every move used with the game's own hitboxes, and writes the result to
-`.bubble-theory\hitbox-check.txt` in your user folder.
+`hitbox-check.txt` in `.bubble-theory` in your user folder. What it measured goes in `checked-moves.json` beside it.
 
 <details>
 <summary><b>What it does not model</b></summary>

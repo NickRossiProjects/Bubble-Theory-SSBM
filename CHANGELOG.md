@@ -2,6 +2,9 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.45** Learning hitboxes from the game now works when frames are missed, by joining several uses of a move, and shows
+  how many frames are to go. Measured in the real game and built in: Jigglypuff's dash attack and Roy's down air. Checking
+  moves also saves what it measured, stages of longer moves included.
 - **v33.44** Outline and Pixel Size moved to Picture, and Hitbox Data is folded away at the end. "Frames of Stun Left" is now
   "Frames of Stun Remaining".
 - **v33.43** "Reaction or Read?" is gone. Reaction Time uses the same times for everyone, 15 frames quick and 20 typical,

@@ -12,6 +12,7 @@ def own_folder(monkeypatch, tmp_path):
     import learn
     monkeypatch.setattr(learn, "FILE", tmp_path / "measured.json")
     monkeypatch.setattr(learn, "REPORT", tmp_path / "hitbox-check.txt")
+    monkeypatch.setattr(learn, "CHECKED", tmp_path / "checked-moves.json")
     monkeypatch.setattr(lasers, "RADII", {})
 
 

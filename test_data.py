@@ -137,7 +137,7 @@ def test_what_was_learned_is_used_next_time(table):
     assert active(C.DK, 50) == list(range(9, 21))
 
 
-@pytest.mark.parametrize("how", [dict(last=15), dict(skip=(10,)), dict(start=4)])
+@pytest.mark.parametrize("how", [dict(last=15), dict(skip=(10,)), dict(start=4)])       # each on its own
 def test_a_move_not_seen_whole_is_not_learned(table, how):
     use(learn.Learner(), **how)
     assert reach.move_arrays(C.DK, 50) is None
@@ -148,9 +148,11 @@ def test_estimates_are_replaced_but_exact_moves_are_not(table):
     fox = reach.move_arrays(C.FOX, 56)[3].copy()
     use(learner, C.FOX, 56, hits=range(5, 9))
     assert (reach.move_arrays(C.FOX, 56)[3] == fox).all()
-    use(learner, C.JIGGLYPUFF, 50, hits=range(4, 15))
-    data = reach.move_arrays(C.JIGGLYPUFF, 50)
-    assert data[3][3][0] == 12.0 and reach.frames_of(C.JIGGLYPUFF, 50)[39]["iasa"]
+    travel = reach.move_arrays(C.LUIGI, 50)[1].copy()
+    use(learner, C.LUIGI, 50, last=45, hits=(4, 10, 16, 22, 29, 37))
+    data = reach.move_arrays(C.LUIGI, 50)
+    assert data[3][3][0] == 12.0 and reach.frames_of(C.LUIGI, 50)[59]["iasa"]
+    assert np.allclose(data[1], travel)                                 # how far it goes was already known exactly
 
 
 def test_check_against_the_game(table):
@@ -165,6 +167,65 @@ def test_check_against_the_game(table):
     use(learner, C.FALCO, 56, hits=range(5, 9), check=True)
     assert learner.wrong() == [(C.FALCO, 56)] and "DIFFERS FALCO" in learn.REPORT.read_text()
     assert "2 checked, 1 different" in learner.summary()
+
+
+def test_several_uses_are_put_together(table):
+    """A slow computer misses frames, different ones each time. Any one gap used to throw the whole use away."""
+    learner = learn.Learner()
+    use(learner, skip=range(3, 40, 5))
+    assert reach.move_arrays(C.DK, 50) is None and "DK dash attack (" in learner.summary()
+    use(learner, start=2, skip=range(5, 40, 5))                       # first seen a frame later
+    assert active(C.DK, 50) == list(range(9, 21))
+    data = reach.move_arrays(C.DK, 50)
+    assert data[1][19] == pytest.approx(19) and "DK" not in learner.summary()
+
+
+def test_a_laggy_game_is_learned_in_a_few_tries(table):
+    rng, tries = np.random.default_rng(0), []
+    for _ in range(20):
+        learner, n = learn.Learner("nowhere/else.json"), 0
+        reach.FD.framedata[C.DK].pop(learn.melee.Action(50), None)
+        reach.move_arrays.cache_clear()
+        while C.DK not in learner.known and n < 20:
+            n += 1
+            use(learner, skip=[f for f in range(1, 31) if rng.random() < .2])       # one frame in five is missed
+        tries.append(n)
+    assert max(tries) <= 7
+
+
+def test_a_position_read_too_early_is_put_right():
+    smooth = {f: (float(2 * f), 0.0, [[5.0, 8.0, 4.0]]) for f in range(1, 9)}
+    late = dict(smooth)
+    late[4] = 6.0, 0.0, [[7.0, 8.0, 4.0]]                            # the fighter not moved on yet, the hitbox moved
+    late[7] = 12.0, 0.0, [[5.0, 8.0, 4.0]]                           # neither moved on yet
+    assert learn.mend(late) == smooth and learn.mend(smooth) == smooth
+    still = {f: (3.0, 0.0, [[5.0, 8.0, 4.0]]) for f in range(1, 9)}
+    assert learn.mend(still) == still
+
+
+def test_drift_is_not_part_of_an_aerial(table):
+    reach.FD.framedata[C.ROY].pop(learn.melee.Action(69))
+    learner = learn.Learner()
+    use(learner, C.ROY, 69, hits=range(7, 11), after=29)
+    data = reach.move_arrays(C.ROY, 69)
+    assert active(C.ROY, 69) == [7, 8, 9, 10] and not data[1].any()
+
+
+def test_checking_keeps_the_measurements(table):
+    learner = learn.Learner()
+    use(learner, C.FALCO, 56, hits=range(5, 9), check=True)
+    use(learner, C.FALCO, 353, hits=range(3, 6), after=354, check=True)            # one stage of a longer move
+    saved = json.loads(learn.CHECKED.read_text())["FALCO"]
+    assert saved["56"]["ran its course"] == 30 and saved["353"]["ran its course"] is None
+    assert saved["353"]["frames"]["4"][2] == [[12.0, 6.0, 5.5]] and not learner.known
+
+
+def test_measured_moves_are_built_in():
+    """Read from a real game: Jigglypuff's is much higher than the estimate was."""
+    data = reach.move_arrays(C.JIGGLYPUFF, 50)
+    assert all(8 < y < 9 for y in data[4][data[6]]) and (C.JIGGLYPUFF, 50) not in learn.hitdata.ESTIMATED
+    data = reach.move_arrays(C.ROY, 69)
+    assert data[6].sum() == 16 and data[3][data[6]].min() == pytest.approx(-13.498)
 
 
 def test_real_projectile_size_is_learned():
