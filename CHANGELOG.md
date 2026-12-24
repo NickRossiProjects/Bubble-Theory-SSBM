@@ -2,6 +2,7 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.32** Finished combos stay for 1 second by default, and the time can be set in half seconds.
 - **v33.31** The overlay finds the game picture inside Dolphin's window by itself, leaving out the toolbar and the replay
   seek bar, so it needs no manual size. Stretched and 16:10 pictures are recognised.
 - **v33.30** When the game or Dolphin closes, the overlay stays open and waits for the next one, keeping your settings.

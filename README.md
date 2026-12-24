@@ -74,7 +74,8 @@ runs out. The small stick shows the DI they used. *DI 100%* bent the launch as f
   | out of reach | nothing gets there, or not within 10 frames of the stun ending |
   | no gap | the same, on shield |
 
-- **Leave true combos on screen:** keeps the path, moves and DI of a real combo where it happened on the stage.
+- **Leave true combos on screen:** keeps the path, moves and DI of a real combo where it happened on the stage, for 1 second or as
+  long as you set. *Until Next* keeps it until the next combo.
 
 "True" means possible with perfect play. SDI, platforms and walls are not predicted. Only moves ticked under
 **Moves Counted** are considered: untick **Neutral special** to ignore Fox's laser.

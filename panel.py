@@ -209,8 +209,9 @@ def make_panel(args, on_close):
     tick.setChecked(args.trail)
     tick.toggled.connect(lambda v: setattr(args, "trail", v))
     stunned.addRow(tick)
-    number("Keep for (seconds)", "trail_keep", 0, 600, form=stunned)
-    keep = content.findChild(QtWidgets.QSpinBox, "trail_keep")
+    number("Keep for (seconds)", "trail_keep", 0.0, 600.0, 0.5, form=stunned)
+    keep = content.findChild(QtWidgets.QDoubleSpinBox, "trail_keep")
+    keep.setDecimals(1)
     keep.setSpecialValueText("Until Next")
     extras = []
     for name, text in (("trail_hitboxes", "Show Successful Hitboxes"),

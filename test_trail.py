@@ -199,11 +199,16 @@ def test_panel(monkeypatch):
     args = overlay.parse([])
     box = panel.make_panel(args, lambda: None)
     box.show()
-    keep = box.findChild(QtWidgets.QSpinBox, "trail_keep")
-    assert not args.trail and not keep.isVisible() and keep.text() == "Until Next"
+    keep = box.findChild(QtWidgets.QDoubleSpinBox, "trail_keep")
+    assert not args.trail and not keep.isVisible() and keep.value() == args.trail_keep == 1
     box.findChild(QtWidgets.QCheckBox, "trail").setChecked(True)
     keep.setValue(8)
     assert args.trail and keep.isVisible() and args.trail_keep == 8 and app
+    keep.setValue(1)
+    keep.stepDown()
+    assert args.trail_keep == 0.5
+    keep.stepDown()
+    assert args.trail_keep == 0 and keep.text() == "Until Next"
 
 
 def test_colour_follows_the_stun_left():
