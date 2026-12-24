@@ -5,7 +5,7 @@ import numpy as np
 import moves
 import reach
 
-VERSION = "33.12"                     # see CHANGELOG.md
+VERSION = "33.13"                     # see CHANGELOG.md
 
 # The earliest frames in --contrast high when several characters are on screen.
 EARLY_COLOURS = {1: (255, 70, 200), 2: (40, 225, 240), 3: (255, 125, 20), 4: (190, 245, 50)}
@@ -21,6 +21,10 @@ PORT_COLOURS = {1: (235, 55, 55), 2: (60, 125, 255), 3: (245, 195, 30), 4: (45, 
 
 def add_arguments(ap):
     ap.add_argument("--window", type=int, default=7, help="frames to look ahead (default 7)")
+    ap.add_argument("--stun", action="store_true",
+                    help="show how many frames each stunned character has left before they can act")
+    ap.add_argument("--combo", action="store_true",
+                    help="say whether the opponent can hit them before that runs out")
     ap.add_argument("--display", choices=("heatmap", "bubble", "both"), default="heatmap",
                     help="the reach heatmap, your own bubble, or both")
     ap.add_argument("--me", type=int, choices=(1, 2, 3, 4), default=1, help="port the bubble goes on (default 1)")

@@ -197,6 +197,15 @@ def make_panel(args, on_close):
     di_group.addRow(lines)
     number("Mark every (frames)", "di_step", 0, 60, form=di_group)
 
+    # -- stun --------------------------------------------------------------------
+    stunned = group("Stun and combos", "stun_group")
+    for name, text in (("stun", "Frames of stun left"), ("combo", "Can a follow-up hit in time?")):
+        tick = QtWidgets.QCheckBox(text)
+        tick.setObjectName(name)
+        tick.setChecked(getattr(args, name))
+        tick.toggled.connect(lambda v, name=name: setattr(args, name, v))
+        stunned.addRow(tick)
+
     # -- picture -----------------------------------------------------------------
     picture = group("Picture", "picture_group")
     number("Opacity", "alpha", 0, 255, 10, form=picture)
@@ -336,7 +345,7 @@ def make_panel(args, on_close):
         named = lambda kind, name: content.findChild(kind, name)
         named(QtWidgets.QGroupBox, "bubble_group").setVisible(bubbles)
         named(QtWidgets.QGroupBox, "heatmap_group").setVisible(args.display != "bubble")
-        named(QtWidgets.QGroupBox, "counted_group").setVisible(args.display != "bubble" or timed)
+        named(QtWidgets.QGroupBox, "counted_group").setVisible(args.display != "bubble" or timed or args.combo)
         for name in ("react", "react_first"):
             first.setRowVisible(named(QtWidgets.QSpinBox, name), timed)
         on = args.second not in (0, args.me)
@@ -349,6 +358,7 @@ def make_panel(args, on_close):
 
     for name in ("display", "bubble", "player2"):
         content.findChild(QtWidgets.QComboBox, name).currentIndexChanged.connect(show_relevant)
+    content.findChild(QtWidgets.QCheckBox, "combo").toggled.connect(show_relevant)
     for name in ("me", "second"):
         content.findChild(QtWidgets.QSpinBox, name).valueChanged.connect(show_relevant)
     show_relevant()

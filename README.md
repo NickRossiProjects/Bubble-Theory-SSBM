@@ -126,6 +126,27 @@ as 5 frames less.
 Habits describe neutral, on the ground, averaged over every opponent. They say what you tend to do,
 not what is right. In doubles the bubble follows whoever is closest, teammates included.
 
+## Stun and combos
+
+Two options in **Stun and combos** in the settings, or `--stun` and `--combo`:
+
+- **Frames of stun left** puts a number over anyone in hitstun or shieldstun: the frames until they can
+  act, hitlag included. A hit on or before that frame is a true follow-up.
+- **Can a follow-up hit in time?** compares the nearest opponent's reach with where the stunned
+  character will be on each frame.
+  - *true, 5f to spare*: some move connects in time on every DI line, with that many frames of leeway
+    on the hardest one.
+  - *depends on DI*: only some of the lines can be hit.
+  - *not true, 3f late* or *out of reach*: nothing connects before they can act. It may still work if
+    they react badly.
+  - On shield: *no gap*, or how late the next hit is.
+
+DI is still open during hitlag, so the check covers no DI and full DI both ways. After hitlag it is
+settled and the answer firms up. It is an estimate: it assumes a perfect follow-up, treats the body as a
+simple upright shape, does not predict SDI or platforms, and takes grounded characters to stay put.
+Landing ends the check, since they can tech. The **Moves counted** settings apply, so you can ask about
+aerials only, or leave out a move you would not use.
+
 ## How to read it
 
 Each path is one movement (walk, dash, wavedash, jump, double jump, fast fall, drop, ledge option)

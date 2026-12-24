@@ -17,6 +17,7 @@ import psutil
 
 import align
 import bubble
+import combo
 import common
 import di
 import memory
@@ -332,6 +333,8 @@ class Source:
         self.falling = {}                       # projectile -> (time, speed, gravity)
         self.lines = []                         # DI paths: [(kind, world points)]
         self.marks = []                         # (position, collision box) in hitstun
+        self.verdicts = {}                      # stunned character -> (verdict, words)
+        self.stuns = []                         # (port, player, frames left, kind)
         self.one, self.two = Bubble(args), Bubble(args, second=True)
 
     def close(self):
@@ -344,11 +347,13 @@ class Source:
         if g.mode() not in memory.OFFLINE_MODES:
             return None
         cam = g.camera()
-        players, launches = [], []
+        players, launches = [], {}
         live = {}
         # The bubble needs both players, so the port ticks only choose whose heatmap is drawn.
         shown = set(self.args.ports)
-        for port in sorted(shown if self.args.display == "heatmap" else {1, 2, 3, 4}):
+        a = self.args
+        only_ticked = a.display == "heatmap" and not (a.stun or a.combo)
+        for port in sorted(shown if only_ticked else {1, 2, 3, 4}):
             p = g.player(port)
             if p and p.character in stats.CHARACTERS:
                 values = g.stats_at(g.fighter(port))
@@ -360,9 +365,9 @@ class Source:
                     values = g.stats_at(g.fighter(port, follower=True))
                     players.append(((port, 1), nana, values, (), self.edges(port, nana, True),
                                     g.shield_stun(port, True)))
-                launch = g.launch(port) if self.args.di_lines and port in shown else None
+                launch = g.launch(port) if a.combo or a.di_lines and port in shown else None
                 if launch:
-                    launches.append(launch)
+                    launches[port] = launch
         self.falling = live
         return (cam, players, launches) if cam and players else None
 
@@ -396,11 +401,33 @@ class Source:
                 common.line_width(a), a.grab_colour, a.attacks, common.moves_off(a),
                 common.detail(a), a.display, frozenset(a.ports),
                 tuple((b, b.port(), b.spans()) for b in (self.one, self.two)
-                      if b.port() and b.kind == "time"))
+                      if b.port() and b.kind == "time"), a.combo)
 
-    def render(self, players, settings):
+    def judge(self, players, launches, settings):
+        """Whether the nearest opponent can hit each stunned character in time."""
+        enabled, attacks, off = settings[1], settings[8], settings[9]
+        out = {}
+        for key, p, _, _, _, shield in players:
+            left, kind = combo.stun(p, shield)
+            others = {k: q for k, q, *_ in players if k[0] != key[0]}
+            if not left or not others:
+                continue
+            by = bubble.nearest(p, others)
+            _, foe, values, shots, edges, stun = next(q for q in players if q[0] == by)
+            ahead = min(left + combo.SHORT, combo.LONGEST)
+            grid = common.select(*reach.compute(foe, ahead, values, enabled, combo.CELL, split_grabs=True, off=off,
+                                                projectiles=shots, edges=edges, stun=stun), attacks, False)[0]
+            launch = launches.get(key[0]) if key[1] == 0 else None
+            verdict, frames = combo.judge(
+                combo.reachable(grid), (foe.position.x, foe.position.y), combo.flights(p, launch),
+                max(p.hitlag_left, 0), min(left, combo.LONGEST), grounded=launch is None)
+            out[key] = verdict, combo.describe(verdict, frames, kind)
+        return out
+
+    def render(self, players, launches, settings):
         window, enabled, cell, contrast, alpha, show, width, purple, attacks, off, detail, *rest = settings
-        display, shown, timed = rest
+        display, shown, timed, judged = rest
+        self.verdicts = self.judge(players, launches, settings) if judged else {}
         several = len({k[0] for k, *_ in players if k[0] in shown}) > 1
 
         def one(player):
@@ -445,20 +472,28 @@ class Source:
         if now is None:                      # never leave a heatmap up in a blocked mode
             self.history.clear()
             self.drawn, self.job, self.lines, self.marks = [], None, [], []
+            self.stuns, self.verdicts = [], {}
             self.one.clear()
             self.two.clear()
             return None
         cam, players, launches = self.delayed(now, time.monotonic())
-        self.lines = [line for launch in launches for line in di.paths(launch)]
-        self.marks = [((l.x, l.y), di.box(l)) for l in launches]
+        flying = [l for port, l in launches.items() if self.args.di_lines and port in self.args.ports]
+        self.lines = [line for launch in flying for line in di.paths(launch)]
+        self.marks = [((l.x, l.y), di.box(l)) for l in flying]
+        self.stuns = []
+        if self.args.stun or self.args.combo:
+            for key, p, _, _, _, shield in players:
+                left, kind = combo.stun(p, shield)
+                if left:
+                    self.stuns.append((key, p, left, kind))
         if self.pool is None:
-            self.drawn = self.render(players, self.settings())
+            self.drawn = self.render(players, launches, self.settings())
         else:
             if self.job and self.job.done():
                 self.drawn = self.job.result()
                 self.job = None
             if self.job is None:
-                self.job = self.pool.submit(self.render, players, self.settings())
+                self.job = self.pool.submit(self.render, players, launches, self.settings())
         # The shape may be a few milliseconds old, but it is placed where the character is now.
         current = {port: p for port, p, *_ in players}
         self.one.update(current)
@@ -620,6 +655,25 @@ def make_widget(source, args, pid=None):
                 painter.setBrush(QtGui.QColor(255, 255, 255))
                 painter.drawEllipse(dot, 4.5, 4.5)
                 painter.setBrush(QtCore.Qt.NoBrush)
+            for key, player, left, kind in source.stuns:
+                spot = [(player.position.x, player.position.y + 19, 0)]
+                at = QtCore.QPointF(*(project(cam, spot, camera_aspect) * (pw, ph) + (x, y))[0])
+                verdict, words = source.verdicts.get(key, (None, "")) if args.combo else (None, "")
+                tint = combo.COLOURS.get(verdict, (255, 255, 255))
+                rows = [(str(left), 0.05)] if args.stun else []
+                if words:
+                    rows.append((words, 0.026))
+                bottom = at.y()
+                for text, size in reversed(rows):           # upwards from just above the head
+                    font = QtGui.QFont(painter.font())
+                    font.setBold(True)
+                    font.setPixelSize(max(12, int(ph * size)))
+                    wide = QtGui.QFontMetricsF(font).horizontalAdvance(text)
+                    shape = QtGui.QPainterPath()
+                    shape.addText(QtCore.QPointF(at.x() - wide / 2, bottom), font, text)
+                    painter.strokePath(shape, QtGui.QPen(QtGui.QColor(0, 0, 0), 4))
+                    painter.fillPath(shape, QtGui.QColor(*tint))
+                    bottom -= font.pixelSize() * 1.1
             on = {b.port(): b for b in showing}
             named = [l for l in layers if l[0][0] in args.ports or l[0][0] in on]
             for row, ((port, _), _, player, _) in enumerate(named):
