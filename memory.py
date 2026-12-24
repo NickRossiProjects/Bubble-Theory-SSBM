@@ -17,6 +17,7 @@ from stats import NAMES, Stats
 
 SCENE = 0x80479D30                # current game mode (u8)
 CAMERA = 0x80452C68
+CAMERA_SETUP = 0x8036A4A8         # the instruction every version of the widescreen code replaces with a jump
 SLOTS, SLOT_SIZE = 0x80453080, 0xE90
 STAGE_INFO = 0x8049E6C8
 STAGE_KIND = STAGE_INFO + 0x88
@@ -33,7 +34,7 @@ COMMON = 0x804D6554               # pointer to the game's shared physics constan
 OFFLINE_MODES = {0x02: "versus", 0x0E: "debug/replay", 0x1C: "training", 0x2B: "event"}
 LEDGES = {0x0A: 56.0, 0x0C: 63.35, 0x10: 87.75, 0x1C: 77.27, 0x24: 68.4, 0x25: 85.57}
 
-Camera = namedtuple("Camera", "eye interest fov")
+Camera = namedtuple("Camera", "eye interest fov wide", defaults=(False,))
 UnknownAction = namedtuple("UnknownAction", "value name")
 
 # Offsets into the fighter struct (ftCo_DatAttrs starts at 0x110).
@@ -80,7 +81,8 @@ class Melee:
         tx, ty = self.floats(CAMERA + 0x84, 2)        # screen shake etc.
         if not 1 < fov < 170:
             return None
-        return Camera((ex + tx, ey + ty, ez), (ix + tx, iy + ty, iz), fov)
+        return Camera((ex + tx, ey + ty, ez), (ix + tx, iy + ty, iz), fov,
+                      wide=self.u32(CAMERA_SETUP) >> 26 == 18)
 
     def player(self, port, follower=False):
         """PlayerState for port 1-4, or None if there is no live fighter.

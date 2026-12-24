@@ -666,8 +666,42 @@ def test_stretched_picture_and_the_cameras_view():
     assert align.detect_shape(pixels) == 2.2                          # no bars: stretched to the window
     pixels[:, :40] = pixels[:, -40:] = 0                            # bars, but no known shape
     assert align.detect_shape(pixels) is None
-    assert overlay.view_aspect(73 / 60) == 73 / 60 and overlay.view_aspect(16 / 9) == 16 / 9
-    assert overlay.view_aspect(4 / 3) == overlay.view_aspect(2.2) == overlay.CAMERA_ASPECT
+    usual = memory.Camera((0, 0, 100), (0, 0, 0), 30)
+    assert overlay.view_aspect(usual) == overlay.CAMERA_ASPECT             # whatever the window's shape
+    assert abs(overlay.view_aspect(usual._replace(wide=True)) - 16 / 9) < 0.002
+
+
+def test_widescreen_is_read_from_the_game():
+    ram = {memory.CAMERA: struct.pack(">I", 0x80500000), memory.CAMERA + 0x14: struct.pack(">3f", 0, 0, 0),
+           memory.CAMERA + 0x2C: struct.pack(">3f", 0, 0, 100), memory.CAMERA + 0x44: struct.pack(">f", 30),
+           memory.CAMERA + 0x84: struct.pack(">2f", 0, 0), memory.CAMERA_SETUP: struct.pack(">I", 0xC03F0034)}
+    game = memory.Melee(lambda address, size: ram[address])
+    assert not game.camera().wide
+    ram[memory.CAMERA_SETUP] = struct.pack(">I", 0x4BC97B58)              # the code's jump
+    assert game.camera().wide
+
+
+def test_replay_controls_over_the_black_bars_do_not_change_the_shape():
+    import align
+    for shape in (73 / 60, 4 / 3):
+        pixels = np.zeros((900, 1600, 3), np.uint8)
+        x, y, w, h = (int(round(v)) for v in overlay.fit(1600, 900, shape))
+        pixels[y:y + h, x:x + w] = 90
+        pixels[820:890] = 255                                             # right across the bottom
+        pixels[:40] = 255                                                 # and a toolbar along the top
+        assert align.detect_shape(pixels) == shape
+
+
+def test_a_window_on_top_is_not_taken_for_a_wide_picture():
+    import align
+    pixels = np.zeros((900, 1600, 3), np.uint8)
+    x, y, w, h = (int(round(v)) for v in overlay.fit(1600, 900, 73 / 60))
+    pixels[y:y + h, x:x + w] = 90
+    pixels[200:500] = 255                                                 # a white window right across
+    assert align.detect_shape(pixels) == 1600 / 900                       # which is what went wrong
+    seen = overlay.hide_covered(pixels, lambda x, y: not 200 <= y < 500)
+    assert align.detect_shape(seen) == 73 / 60
+    assert overlay.hide_covered(pixels, lambda x, y: True) is pixels
 
 
 @pytest.mark.parametrize("state", [369, 370, 371, 372])

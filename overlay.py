@@ -51,9 +51,10 @@ def fit(width, height, aspect):
     return (width - w) / 2, (height - h) / 2, w, h
 
 
-def view_aspect(picture):
-    """The shape of what the game's camera sees. Only widescreen shows more; other shapes are the same view, stretched."""
-    return next((shape for shape in (73 / 60, 16 / 9) if abs(picture - shape) < 0.01), CAMERA_ASPECT)
+def view_aspect(cam):
+    """The shape of what the game's camera sees. Only the widescreen code shows more; without it,
+    a wide picture is the usual view, stretched."""
+    return CAMERA_ASPECT * 320 / 219 if cam.wide else CAMERA_ASPECT
 
 
 def adjust(rect, args):
@@ -160,6 +161,38 @@ def grab(rect):
     return np.asarray(ImageGrab.grab((x, y, x + w, y + h), all_screens=True))
 
 
+def hide_covered(pixels, visible, cells=24):
+    """Black out whatever is not the game, so that a window on top is not taken for the picture.
+
+    visible(x, y): whether the game is what shows at that pixel.
+    """
+    height, width = pixels.shape[:2]
+    xs, ys = (np.linspace(0, size, cells + 1).astype(int) for size in (width, height))
+    covered = np.array([[not visible((x0 + x1) // 2, (y0 + y1) // 2) for x0, x1 in zip(xs, xs[1:])]
+                        for y0, y1 in zip(ys, ys[1:])])
+    if not covered.any():
+        return pixels
+    pixels = pixels.copy()
+    for row, col in zip(*np.nonzero(covered)):           # and the cells around it, for its edges
+        pixels[ys[max(row - 1, 0)]:ys[min(row + 2, cells)], xs[max(col - 1, 0)]:xs[min(col + 2, cells)]] = 0
+    return pixels
+
+
+def grab_game(rect, pid):
+    """Windows only: the pixels of the game picture, black where another window is on top of it."""
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.WinDLL("user32")
+    user32.WindowFromPoint.argtypes, user32.WindowFromPoint.restype = [wintypes.POINT], wintypes.HWND
+    user32.GetAncestor.argtypes, user32.GetAncestor.restype = [wintypes.HWND, wintypes.UINT], wintypes.HWND
+    game = game_window_rect(pid, handle=True)
+
+    def visible(x, y):
+        return user32.GetAncestor(user32.WindowFromPoint(wintypes.POINT(rect[0] + x, rect[1] + y)), 2) == game
+
+    return hide_covered(grab(rect), visible)
+
+
 def picture_panel(window, children):
     """The part of Dolphin's window the game is drawn in: its biggest panel, or the window itself.
 
@@ -170,8 +203,10 @@ def picture_panel(window, children):
     return max(inside, key=lambda c: c[2] * c[3]) if inside else window
 
 
-def game_window_rect(pid, whole=False):
-    """Windows only: screen rectangle (physical pixels) the game is drawn in, or with `whole` Dolphin's window."""
+def game_window_rect(pid, whole=False, handle=False):
+    """Windows only: screen rectangle (physical pixels) the game is drawn in, or with `whole` Dolphin's window.
+
+    With `handle`, that window's handle instead."""
     import ctypes
     from ctypes import wintypes
     user32 = ctypes.WinDLL("user32")                       # our own copy, so the types below stay ours
@@ -210,6 +245,8 @@ def game_window_rect(pid, whole=False):
     if not found:
         return None
     _, _, window, hwnd = max(found)
+    if handle:
+        return hwnd
     if whole:
         return window
     children = []
@@ -234,6 +271,8 @@ def try_window_finding():
             p = QtGui.QPainter(self)
             p.fillRect(self.rect(), QtGui.QColor(0, 0, 0))
             p.fillRect(QtCore.QRectF(*fit(self.width(), self.height(), 73 / 60)), QtGui.QColor(90, 140, 200))
+            # Slippi's replay controls, which reach over the black bars
+            p.fillRect(QtCore.QRectF(0, self.height() * 0.93, self.width(), self.height() * 0.04), QtGui.QColor(255, 255, 255))
 
     window = QtWidgets.QWidget(None, QtCore.Qt.WindowStaysOnTopHint)
     window.setWindowTitle("Pretend Dolphin | game")
@@ -256,9 +295,30 @@ def try_window_finding():
     want = [corner.x() * ratio, corner.y() * ratio, parts[1].width() * ratio, parts[1].height() * ratio]
     found, whole = game_window_rect(os.getpid()), game_window_rect(os.getpid(), whole=True)
     placed = bool(found) and all(abs(a - b) <= 2 for a, b in zip(found, want)) and whole[3] > found[3] + 80
-    shape = align.detect_shape(grab(found)) if found else None
+    shape = align.detect_shape(grab_game(found, os.getpid())) if found else None
+    # A bright window over all of the picture's width must not look like a wide picture,
+    # and neither must one that clicks pass through, like the overlay, count as covering it.
+    wrong = []
+    for flags in (QtCore.Qt.WindowStaysOnTopHint, QtCore.Qt.WindowStaysOnTopHint | QtCore.Qt.WindowTransparentForInput):
+        cover = QtWidgets.QWidget(None, flags | QtCore.Qt.FramelessWindowHint | QtCore.Qt.Tool)
+        if flags & QtCore.Qt.WindowTransparentForInput:
+            cover.setAttribute(QtCore.Qt.WA_TranslucentBackground)
+        else:
+            cover.setStyleSheet("background: white")
+        cover.setGeometry(corner.x() - 20, corner.y() + 60, parts[1].width() + 40, 200)
+        cover.show()
+        cover.raise_()
+        until = time.monotonic() + 1
+        while time.monotonic() < until:
+            app.processEvents()
+        if found:
+            pixels = grab_game(found, os.getpid())
+            wrong.append(align.detect_shape(pixels) not in (None, 73 / 60))
+            blacked = not pixels[pixels.shape[0] // 3, pixels.shape[1] // 2].any()
+            wrong.append(blacked == bool(flags & QtCore.Qt.WindowTransparentForInput))
+        cover.close()
     window.close()
-    return placed, shape == 73 / 60
+    return placed, shape == 73 / 60 and not any(wrong)
 
 
 class Bubble:
@@ -684,7 +744,7 @@ def make_widget(source, args, pid=None):
                 self.looking = None
             if self.looking is None and time.monotonic() - self.looked >= 1:
                 self.looked = time.monotonic()
-                self.looking = self.watcher.submit(grab, base)
+                self.looking = self.watcher.submit(grab_game, base, pid)
 
         def match_shape(self, pixels):
             shape = align.detect_shape(pixels)
@@ -702,7 +762,7 @@ def make_widget(source, args, pid=None):
                 return
             cam, layers = self.frame
             x, y, pw, ph = adjust(fit(self.width(), self.height(), args.picture_aspect), args)
-            camera_aspect = args.camera_aspect or view_aspect(args.picture_aspect)
+            camera_aspect = args.camera_aspect or view_aspect(cam)
             painter = QtGui.QPainter(self)
             if args.show_frame:            # where the overlay thinks the game picture is
                 painter.setPen(QtGui.QPen(QtGui.QColor(0, 255, 0), 3))
@@ -987,7 +1047,7 @@ def check(game, args, pid):
         if sys.platform == "win32":
             r = game_window_rect(pid)
             if r:
-                shape = align.detect_shape(grab(r))
+                shape = align.detect_shape(grab_game(r, pid))
                 print(f"window x,y,w,h {r} picture shape {shape and round(shape, 3)}")
             else:
                 print("game window not found")

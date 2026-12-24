@@ -2,6 +2,7 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.33** Widescreen is read from the game instead of guessed from the window's shape, and neither Slippi's replay controls nor a window on top of Dolphin change the picture shape any more.
 - **v33.32** Finished combos stay for 1 second by default, and the time can be set in half seconds.
 - **v33.31** The overlay finds the game picture inside Dolphin's window by itself, leaving out the toolbar and the replay
   seek bar, so it needs no manual size. Stretched and 16:10 pictures are recognised.
