@@ -185,12 +185,11 @@ def analyse(args, say, progress, cancelled=lambda: False, reports=HERE):
     say(f"Report: {out}")
     if not args.vs:
         kept = DATA_DIR / ("ranges.json" if mine_too else f"players/{safe}.json")
-        (first, typical), chars, worked = save(games, kept, name)
+        (first, typical), chars = save(games, kept, name)
         times = [f"typical reaction {typical:.0f} frames"] if typical else []
         times += [f"quickest {first:.0f}"] if first else []
         say("Saved for the overlay: " + (", ".join(times) or "reaction time still too uncertain")
-            + f"; spacing habits for {', '.join(map(char_name, chars)) or 'no character yet'}"
-            + f"; attack results for {', '.join(map(char_name, worked)) or 'no character yet'}")
+            + f"; spacing habits for {', '.join(map(char_name, chars)) or 'no character yet'}")
     return out
 
 

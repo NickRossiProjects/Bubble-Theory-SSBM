@@ -2,6 +2,9 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.36** "Reaction or Read?" appears far more often: it counts attacks, grabs, shields, jumps and dodges, on the ground
+  and in the air. "Where Attacks Work" is gone, so Spacing Habits is the default again.
+  The icon is the pink bubble at every size.
 - **v33.35** The Player Bubble now shows where your attacks work: green where they pay off, amber where they are about even,
   with your best moves from that distance. "Reaction or Read?" replaces "When I Decide". Reaction Time says where its
   numbers come from and leaves out Fox's laser. Needs SLP Analyzer 1.11.

@@ -318,7 +318,7 @@ def test_panel_shows_only_what_matters(monkeypatch):
     assert seen("bubble_group") and not any(map(seen, ("heatmap_group", "counted_group", "react", "player2")))
     pick("bubble", 1)                                            # reaction or read
     assert seen("times1") and not seen("react") and not seen("counted_group")
-    pick("bubble", 3)                                            # reaction time
+    pick("bubble", 2)                                            # reaction time
     box.findChild(QtWidgets.QSpinBox, "second").setValue(2)
     assert all(map(seen, ("counted_group", "times1", "other_times", "player2", "times2"))) and not seen("react")
     pick("display", 0)                                           # heatmap
@@ -327,44 +327,9 @@ def test_panel_shows_only_what_matters(monkeypatch):
     assert seen("heatmap_group") and seen("bubble_group") and app
 
 
-WORKS = {"step": 5, "pays": 30.0, "even": 40.0, "bands": [[200, .5, .2]] * 12,
-         "moves": [[["downb", .7, .04, 90], ["bair", .54, .15, 80], ["nair", .5, .2, 70]]] * 12}
-
-
-def working(gap, *options, works=WORKS):
-    s = source(gap, "--bubble", "works", *options)
-    s.one.works = {FOX.value: works}
-    s.next()
-    return s.one
-
-
-def test_where_attacks_work():
-    assert overlay.parse([]).bubble == "works"
-    assert [working(g).bubble[2] for g in (10, 35, 60)] == [0, 1, 2]
-    one = working(12)
-    assert one.kind == "works" and one.notes == ["12 units: your attacks hit 50%, punished 20%",
-                                                 "Best from here: shine 70% (punished 4%), back air 54% (punished 15%)"]
-    assert np.ptp(one.bubble[0][:, 0]) == pytest.approx(60, abs=.5)
-    assert "too few" in working(80).notes[0]
-    assert bubble.colours("works")[0] == bubble.COLOURS[2] and bubble.colours("time")[0] == bubble.COLOURS[0]
+def test_move_names():
     assert bubble.move_name(FALCO, "downb") == "shine" and bubble.move_name(melee.Character.JIGGLYPUFF, "downb") == "Rest"
-
-
-def test_one_ring_may_be_missing():
-    outer = working(20, works={**WORKS, "pays": None})
-    assert outer.bubble[0] is None and outer.bubble[2] == 1
-    inner = working(60, works={**WORKS, "even": None})
-    assert inner.bubble[1] is None and bubble.label("works", inner.bubble[2], False) == "attacks no longer pay off"
-
-
-def test_works_without_data_falls_back_and_says_so():
-    s = source(20, "--bubble", "works")
-    s.one.works, s.one.habits = {}, {FOX.value: HABITS}
-    s.next()
-    assert s.one.kind == "habits" and "No attack results" in s.one.notes[-1]
-    s.one.habits = {}
-    s.next()
-    assert s.one.kind == "time" and "No attack results" in s.one.notes[0]
+    assert bubble.move_name(FOX, "nair") == "neutral air"
 
 
 def story(steps, gap=20.0, start=100):
@@ -386,11 +351,21 @@ def story(steps, gap=20.0, start=100):
 def test_answers_are_timed():
     stand, tilt, squat, nair = 14, 57, 24, 65
     read = story([(20, stand, stand), (4, stand, tilt), (10, tilt, tilt)])
-    assert list(read.recent) == [4] and read.shown(134 / 60) == (4, "dtilt") and read.shown(9999) is None
+    assert list(read.recent) == [4] and read.last[1:] == (4, "dtilt", "attack") and read.shown(134 / 60) and not read.shown(9999)
     assert list(story([(20, stand, stand), (18, stand, tilt), (10, tilt, tilt)]).recent) == [18]
     # an aerial counts from the jump, because that is when it was decided
     assert list(story([(20, stand, stand), (16, stand, tilt), (3, squat, tilt), (5, nair, tilt)]).recent) == [16]
     assert read.early(15) == (1, 1) and read.early(3) == (0, 1)
+
+
+def test_every_kind_of_answer_counts():
+    for act, did in ((179, "shield"), (24, "jump"), (212, "grab"), (235, "dodge")):
+        a = story([(20, 14, 14), (6, 14, 57), (3, act, 57)])
+        assert a.last[1:] == (6, "dtilt", did)
+    into = story([(20, 14, 14), (6, 14, 57), (3, 24, 57), (3, 65, 57)])
+    assert list(into.recent) == [6] and into.last[3] == "attack"          # one answer, not a jump and an attack
+    # they attack while I am already in the air: the aerial counts from its own start
+    assert list(story([(20, 14, 14), (3, 24, 14), (4, 25, 14), (5, 25, 57), (5, 65, 57)]).recent) == [5]
 
 
 def test_what_is_not_an_answer():
@@ -399,7 +374,7 @@ def test_what_is_not_an_answer():
     assert not story([calm, (4, stand, tilt), (9, tilt, tilt)], gap=60).recent                  # too far away
     assert not story([calm, (4, stand, tilt), (3, hurt, tilt), (9, tilt, tilt)]).recent         # I was hit first
     assert not story([calm, (3, tilt, stand), (9, tilt, tilt), (5, stand, tilt)]).recent         # I was already attacking
-    assert not story([calm, (20, stand, tilt), (40, dash, stand), (9, tilt, stand)]).recent      # far too late
+    assert not story([calm, (20, stand, tilt), (40, dash, stand), (9, tilt, stand)]).recent      # only moved about, then far too late
     assert not story([calm, (4, stand, laser), (9, tilt, laser)]).recent                        # a projectile
 
 
@@ -427,7 +402,10 @@ def test_answers_on_screen(monkeypatch):
     s = source(20, "--bubble", "answers")
     s.next()
     assert s.one.kind == "answers" and s.one.bubble is None and "Waiting" in s.one.notes[0]
-    s.one.usual = {"n": 498, "early": .64}
+    s.one.usual = {"n": 498, "early": .64}                           # saved by 1.11, which counted less
+    s.next()
+    assert not any("usual" in n for n in s.one.notes)
+    s.one.usual = {"n": 3300, "early": .59, "kinds": {"attack": [900, .6]}}
     tick = iter(range(100, 200))
     monkeypatch.setattr(memory.Melee, "frames", lambda self: next(tick))
     for mine, theirs, frame in [(14, 14, 1)] * 3 + [(14, 57, f) for f in range(1, 6)] + [(57, 57, 6)]:
@@ -435,10 +413,10 @@ def test_answers_on_screen(monkeypatch):
         monkeypatch.setattr(s.game, "player", lambda port, follower=False, me=me, foe=foe: None if follower else
                             {1: me, 2: foe}.get(port), raising=False)
         s.next()
-    assert s.one.flash == (5, False) and s.one.me is me
-    assert s.one.notes == ["Attacked back 5f after their down tilt: too soon to be a reaction",
+    assert s.one.flash == (5, False, "attack") and s.one.me is me
+    assert s.one.notes == ["Attacked 5f after their down tilt: too soon to be a reaction",
                            "Last 1: 1 too soon to be a reaction, 0 could be",
-                           "Your usual: 64% too soon to be a reaction"]
+                           "Your usual: 59% too soon to be a reaction"]
 
 
 def test_foxs_laser_is_nothing_to_react_to():

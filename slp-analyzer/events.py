@@ -480,22 +480,25 @@ def picking(me, op, edge):
 
 
 ANSWER, CLOSE = 45, 45                                    # frames after their attack, and units away
+ANSWERS = ("attack", "grab", "shield", "jump", "dodge")
 
 
 def answers(me, op):
-    """[frames from the start of their attack to the start of mine, whether mine then hit], when I was free."""
+    """[frames from the start of their attack to my next pick, whether it hit, which kind], unless I was already
+    attacking or could not choose. Moving about is not a pick."""
     theirs = np.array([s for _, s, e in instances(op) if any(op.boxes.get(int(x)) for x in set(op.state[s:e]))], int)
-    landed, out, used = struck(op, me), [], set()
+    landed, out, used, stuck = struck(op, me), [], set(), me.hurt | me.held | me.gone
     for i, kind in starts(me, op):
+        kind = {"aerial": "attack", "wavedash": "jump"}.get(kind, kind)
         before = theirs[theirs < i]
-        if kind not in COMMITS or not len(before):
+        if kind not in ANSWERS or not len(before):
             continue
         s = int(before[-1])
-        if (s in used or i - s > ANSWER or me.state[s] not in FREE or me.air[s] or (me.hurt | me.held)[s:i].any()
-                or np.hypot(op.x[s] - me.x[s], op.y[s] - me.y[s]) > CLOSE):
+        if (s in used or i - s > ANSWER or me.keys.get(int(me.state[s])) or me.down[s] or me.ledge[s]
+                or stuck[s:i].any() or np.hypot(op.x[s] - me.x[s], op.y[s] - me.y[s]) > CLOSE):
             continue
         used.add(s)
-        out.append([i - s, int(((landed >= i) & (landed <= i + 30)).any())])
+        out.append([i - s, int(((landed >= i) & (landed <= i + 30)).any()), ANSWERS.index(kind)])
     return out
 
 

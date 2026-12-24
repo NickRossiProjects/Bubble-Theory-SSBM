@@ -1,5 +1,7 @@
 # Changelog
 
+- **1.12** "Reaction or read?" counts shields, jumps, grabs and dodges as well as attacks, on the ground and in the air.
+  Icon: the pink bubble at every size.
 - **1.11** Where your attacks work, by distance and move, and how many of your answers to an attack were too soon to be a
   reaction. Both feed the overlay (v33.35 or later).
 - **1.10** Bubblegum icon for the standalone program.

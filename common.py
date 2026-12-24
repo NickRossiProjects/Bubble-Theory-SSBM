@@ -5,7 +5,7 @@ import numpy as np
 import moves
 import reach
 
-VERSION = "33.35"                     # see CHANGELOG.md
+VERSION = "33.36"                     # see CHANGELOG.md
 
 # The earliest frames in --contrast high when several characters are on screen.
 EARLY_COLOURS = {1: (255, 70, 200), 2: (40, 225, 240), 3: (255, 125, 20), 4: (190, 245, 50)}
@@ -53,9 +53,9 @@ def add_arguments(ap):
                     help="your typical reaction in frames (default: measured by the Bubble Theory SLP Analyzer, or 20)")
     ap.add_argument("--react-first", type=int,
                     help="your quickest reactions in frames (default: measured by the Bubble Theory SLP Analyzer, or 15)")
-    ap.add_argument("--bubble", choices=("works", "answers", "habits", "time"), default="works",
-                    help="what it shows: where your attacks work, whether you reacted or guessed, your spacing "
-                         "habits, or the distance you need to react")
+    ap.add_argument("--bubble", choices=("habits", "answers", "time"), default="habits",
+                    help="what it shows: your spacing habits, whether you reacted or guessed, or the distance "
+                         "you need to react")
     ap.add_argument("--ports", type=int, nargs="+", choices=(1, 2, 3, 4), default=[1, 2, 3, 4],
                     help="ports to draw, e.g. --ports 1 2 (default: all)")
     ap.add_argument("--disable", nargs="+", default=[], metavar="OPTION",

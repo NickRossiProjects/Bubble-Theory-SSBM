@@ -340,7 +340,7 @@ class Bubble:
         self.player = self.wanted()             # "me" or a connect code
         data = bubble.players().get(self.player, {})
         self.habits, self.times = bubble.habits_in(data), bubble.reactions(data)
-        self.works, self.usual = bubble.works_in(data), data.get("answers")
+        self.usual = data.get("answers")
         self.said = None
 
     def clear(self):
@@ -350,7 +350,7 @@ class Bubble:
         self.notes, self.said = [], None        # lines of text, and the last response shown
         self.were = {}                          # port -> action last seen
         self.me = None                          # where to put it
-        self.flash = None                       # (frames I took, could it be a reaction), just now
+        self.flash = None                       # (frames I took, could it be a reaction, what I did), just now
         self.answers = answers.Answers()
 
     def port(self):
@@ -374,10 +374,8 @@ class Bubble:
         me = current.get((self.port(), 0))
         others = {k: p for k, p in current.items() if k[0] != self.port()}
         habits, borrowed = bubble.habits_for(self.habits, me.character.value) if me else (None, None)
-        works, lent = bubble.works_for(self.works, me.character.value) if me else (None, None)
-        self.kind = ("works" if a.bubble == "works" and works else "answers" if a.bubble == "answers" else
-                     "habits" if a.bubble in ("habits", "works") and habits else "time")
-        if a.display == "heatmap" or me is None or not (others or self.kind in ("habits", "works")):
+        self.kind = ("answers" if a.bubble == "answers" else "habits" if a.bubble == "habits" and habits else "time")
+        if a.display == "heatmap" or me is None or not (others or self.kind == "habits"):
             self.size, self.said, self.were = None, None, {}
             return
         port = bubble.nearest(me, others)
@@ -386,20 +384,10 @@ class Bubble:
             if borrowed is not None:
                 self.notes.append(f"No habits saved for {me.character.name} yet: using "
                                   f"{melee.Character(borrowed).name} habits")
-            if a.bubble == "works":
-                self.notes.append("No attack results saved yet, run the latest SLP Analyzer: showing Spacing Habits")
-            return
-        if self.kind == "works":
-            self.follow_works(works, me, others, port)
-            if lent is not None:
-                self.notes.append(f"No attack results saved for {me.character.name} yet: using "
-                                  f"{melee.Character(lent).name}")
             return
         if self.kind == "answers":
             self.follow_answers(me, others, now, count)
             return
-        if a.bubble == "works":
-            self.notes = ["No attack results saved yet, run the latest SLP Analyzer: showing Reaction Time"]
         if a.bubble == "habits":
             self.notes = ["No spacing habits saved yet, run the Bubble Theory SLP Analyzer: showing reaction time"]
         others = {k: p for k, p in others.items() if k in self.threats}
@@ -414,38 +402,22 @@ class Bubble:
         inside = [shape is not None and bubble.contains(shape, spot) for shape in (quick, typical)]
         self.bubble = quick, typical, inside.index(True) if any(inside) else 2
 
-    def follow_works(self, works, me, others, port):
-        """Rings at the distances where my attacks stop working, and my best moves from here."""
-        lines = works["pays"], works["even"]
-        rings = [bubble.ring(line, me) if line else None for line in lines]
-        if port is None:
-            self.bubble = *rings, None
-            return
-        them = others[port].position
-        away = float(np.hypot(them.x - me.position.x, them.y - me.position.y))
-        self.bubble = *rings, next((i for i, line in enumerate(lines) if line and away < line), 2)
-        self.notes = [f"{away:.0f} units: " + "; ".join(bubble.best_moves(works, away, me.character)[:1]),
-                      *bubble.best_moves(works, away, me.character)[1:]]
-
     def follow_answers(self, me, others, now, count):
-        """What to say when I attack back: whether I can have been reacting."""
+        """What to say when I answer an attack: whether I can have been reacting."""
         self.answers.update(now, count, me, others)
         quick = self.spans()[0]
-        shown = self.answers.shown(now)
-        if shown:
-            took, move = shown
-            foe = min(others, key=lambda k: k, default=None)
-            who = others[foe].character if foe and len(others) == 1 else None
-            name = bubble.move_name(who, move) if who else "their attack"
-            self.flash, self.me = (took, took >= quick), me
-            self.notes.append(f"Attacked back {took}f after {'their ' + name if who else name}: "
-                              + ("could be a reaction" if took >= quick else "too soon to be a reaction"))
+        if self.answers.last:
+            _, took, move, did = self.answers.last
+            who = next(iter(others.values())).character if len(others) == 1 else None
+            could = took >= quick
+            if self.answers.shown(now):
+                self.flash, self.me = (took, could, did), me
+            self.notes.append(f"{bubble.DID[did]} {took}f after their {bubble.move_name(who, move) if who else 'attack'}: "
+                              + ("could be a reaction" if could else "too soon to be a reaction"))
         early, n = self.answers.early(quick)
-        if n:
-            self.notes.append(f"Last {n}: {early} too soon to be a reaction, {n - early} could be")
-        else:
-            self.notes.append("Waiting for you to attack back after an attack")
-        if self.usual and self.usual.get("n"):
+        self.notes.append(f"Last {n}: {early} too soon to be a reaction, {n - early} could be" if n else
+                          "Waiting for an attack near you, and what you do after it")
+        if self.usual and self.usual.get("kinds"):           # SLP Analyzer 1.12 or later: the same count
             self.notes.append(f"{'Your' if self.player == bubble.ME else 'Their'} usual: "
                               f"{self.usual['early']:.0%} too soon to be a reaction")
 
@@ -805,7 +777,7 @@ def make_widget(source, args, pid=None):
             for b in showing:
                 quick, typical, state = b.bubble
                 # Two bubbles are told apart by port colour, one keeps red and amber.
-                colours = (bubble.colours(b.kind) if len(showing) == 1 else [common.PORT_COLOURS[b.port()]] * 2)
+                colours = (bubble.COLOURS if len(showing) == 1 else [common.PORT_COLOURS[b.port()]] * 2)
                 paths = []
                 for points in (quick, typical):
                     path = QtGui.QPainterPath()
@@ -971,10 +943,11 @@ def make_widget(source, args, pid=None):
                 sign(player, rows)
             for b in (source.one, source.two):
                 if b.flash:
-                    took, could = b.flash
+                    took, could, did = b.flash
                     tint = bubble.COLOURS[2] if could else bubble.COLOURS[1]
-                    sign(b.me, [(f"{took}f", 0.05, tint), ("COULD BE A REACTION" if could else "TOO SOON TO BE A REACTION",
-                                                           0.02, (255, 255, 255))])
+                    sign(b.me, [(f"{took}f", 0.05, tint), (
+                        f"{bubble.DID[did].upper()}: " + ("COULD BE A REACTION" if could else "TOO SOON TO BE A REACTION"),
+                        0.02, (255, 255, 255))])
             on = {b.port(): b for b in showing}
             named = [l for l in layers if l[0][0] in args.ports or l[0][0] in on]
             for row, ((port, _), _, player, _) in enumerate(named):
@@ -985,7 +958,7 @@ def make_widget(source, args, pid=None):
                     b, state = on[port], on[port].bubble[2]
                     text += "" if b.player == bubble.ME else f" ({b.player})"
                     text += f"  {bubble.label(b.kind, state, b.bubble[1] is not None)}"
-                    tint = tint if len(on) > 1 else bubble.colours(b.kind)[state]
+                    tint = tint if len(on) > 1 else bubble.COLOURS[state]
                 at = QtCore.QPointF(x + 10, y + 22 + 18 * row)
                 painter.setPen(QtGui.QColor(0, 0, 0))
                 painter.drawText(at + QtCore.QPointF(1, 1), text)

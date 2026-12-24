@@ -1,13 +1,13 @@
-"""Where your attacks work, and how soon you attack back after theirs.
+"""Where your attacks work, and how soon you answer theirs.
 
 For every attack you start in neutral: did it hit, or did it miss or get shielded and leave you hit or
-grabbed? The difference between the two, by the distance at which the move starts, is what the overlay draws.
+grabbed? The difference between the two, by the distance at which the move starts, shows where attacking pays off.
 """
 from collections import defaultdict
 
 import numpy as np
 
-from events import BAND, STEPS
+from events import ANSWERS, BAND, STEPS
 
 PAYS = .10                     # hitting this much more often than being punished counts as paying off
 MIN_ATTACKS, MIN_NEAR, MIN_MOVE, MIN_ANSWERS, DRAWS, PRIOR = 300, 25, 25, 40, 300, 15
@@ -44,7 +44,7 @@ def edge(total, level):
 
 
 def model(games):
-    """Everything the report and the overlay need, or None with too few attacks."""
+    """Everything the report needs, or None with too few attacks."""
     each, moves = counts(games)
     total = each.sum(0)
     if total[:, 0].sum() < MIN_ATTACKS:
@@ -71,22 +71,17 @@ def model(games):
 
 
 def answers(games, quickest=None):
-    """How often you attack back too soon after their attack for it to be a reaction, and how each kind goes."""
-    rows = np.array([a for g in games for a in g["answers"]], float).reshape(-1, 2)
+    """How often you answer their attack too soon for it to be a reaction, by what you do, and how attacks go."""
+    rows = np.array([a for g in games for a in g["answers"]], float).reshape(-1, 3)
     if len(rows) < MIN_ANSWERS:
         return None
     limit = round(quickest or QUICKEST)
-    soon = rows[:, 0] < limit
+    soon, striking = rows[:, 0] < limit, rows[:, 2] < 2                       # attacks and grabs
     won = lambda part: round(float(rows[part, 1].mean()), 3) if part.sum() >= MIN_ANSWERS / 2 else None
-    return {"n": len(rows), "limit": limit, "early": round(float(soon.mean()), 3),
-            "early_won": won(soon), "late_won": won(~soon)}
-
-
-def for_overlay(games):
-    m = model(games)
-    if m is None or not m["rings"]:
-        return None
-    tidy = lambda row: row and [v if isinstance(v, (int, str)) else round(float(v), 2) for v in row]
-    ring = lambda name: round(m["rings"][name][0], 1) if name in m["rings"] else None
-    return {"step": BAND, "pays": ring("pays"), "even": ring("even"), "bands": [tidy(b) for b in m["bands"]],
-            "moves": [[tidy(r) for r in rows] for rows in m["moves"]]}
+    kinds = {}
+    for k, kind in enumerate(ANSWERS):
+        mine = rows[:, 2] == k
+        if mine.sum() >= MIN_ANSWERS / 2:
+            kinds[kind] = [int(mine.sum()), round(float(soon[mine].mean()), 3)]
+    return {"n": len(rows), "limit": limit, "early": round(float(soon.mean()), 3), "kinds": kinds,
+            "early_won": won(soon & striking), "late_won": won(~soon & striking)}

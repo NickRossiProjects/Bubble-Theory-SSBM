@@ -417,8 +417,8 @@ def works_section(games, char, findings):
     if m is None:
         return "<p>Not enough attacks in neutral yet.</p>"
     out = ("<p>Every attack you started in neutral, by how far away the opponent was at that moment. “Punished” means "
-           "it missed or was shielded, and you were then hit or grabbed. These distances are the rings of the overlay's "
-           "“Where Attacks Work” bubble. They show how your attacks have gone, not what the right play is.</p>")
+           "it missed or was shielded, and you were then hit or grabbed. This shows how "
+           "your attacks have gone, not what the right play is.</p>")
     tiles = []
     for key, label in (("pays", "Attacks pay off inside"), ("even", "They cost you beyond")):
         if key in m["rings"]:
@@ -442,12 +442,16 @@ def answer_section(games, e):
     if a is None:
         return ""
     won = lambda v: "too few" if v is None else pc(v)
-    return ("<h3>Reaction or read?</h3><p>When they attack nearby while you are free, and you attack back within 45 frames: "
-            f"how soon yours starts. Under {a['limit']} frames is too soon to be a reaction, so it was a read or already "
-            "decided. Later ones had time to be a reaction, but need not be one.</p>"
-            '<div class="tiles">' + tile("Too soon to be a reaction", pc(a["early"]), f"of {a['n']:,} times you attacked back")
-            + tile("Those hit", won(a["early_won"]), "within 30 frames")
-            + tile("The later ones hit", won(a["late_won"]), "within 30 frames") + "</div>")
+    says = {"attack": "You attack", "grab": "You grab", "shield": "You shield", "jump": "You jump",
+            "dodge": "You roll or spot dodge"}
+    return ("<h3>Reaction or read?</h3><p>When they attack nearby and you are not already attacking or stuck, how soon you "
+            f"pick something. Under {a['limit']} frames is too soon to be a reaction, so it was a read or already decided. "
+            "Later ones had time to be a reaction, but need not be one. Dashing and walking are not counted.</p>"
+            '<div class="tiles">' + tile("Too soon to be a reaction", pc(a["early"]), f"of {a['n']:,} answers")
+            + tile("Early attacks that hit", won(a["early_won"]), "within 30 frames")
+            + tile("Later attacks that hit", won(a["late_won"]), "within 30 frames") + "</div>"
+            + table(["What you do", "Times", "Too soon to be a reaction"],
+                    [[says[kind], n, cell(round(n * early), n)] for kind, (n, early) in a["kinds"].items()]))
 
 
 def reaction(games, findings):

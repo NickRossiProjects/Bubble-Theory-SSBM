@@ -1,19 +1,13 @@
 """A bubble around you, sized by how you actually play. The numbers come from the SLP Analyzer.
 
-habits: rings at the distances where your own decisions change.
+habits (default): rings at the distances where your own decisions change.
     red      closer than your commit line: more than half of what you start is an attack or grab
     amber    mixed: between a half and a third
     outside  you mostly move
 With it, in words: what you usually do at this distance, and how you usually respond when the
 opponent starts something.
 
-works (default): rings at the distances where your attacks stop working.
-    green    attacks you start here hit clearly more often than they get you punished
-    amber    about even
-    outside  you are punished more often than you hit
-With it, in words: your best moves from this distance.
-
-answers: no rings. When you attack back after an opponent's attack, how many frames it took: too soon
+answers: no rings. When you do something after an opponent's attack, how many frames it took: too soon
 to be a reaction, or late enough that it could be one.
 
 time: how close the nearest opponent can be before you cannot react, from your reaction times and
@@ -43,13 +37,13 @@ GONE = BODY + 4.0               # smaller than this is not drawn
 ME = "me"
 DEFAULT = (15, 20)              # quickest and typical reaction, in frames
 STATES = {"time": ("too close to react", "might react", "time to react"),
-          "habits": ("commit range", "mixed range", "movement range"),
-          "works": ("attacks pay off", "about even", "attacks cost you")}
+          "habits": ("commit range", "mixed range", "movement range")}
 SPACIES = (1, 22)                                   # Fox and Falco: their specials span many states
 NOTE = 1.5                      # seconds a response stays on screen
 HAPPENS = {"attack": "attacks", "grab": "grabs", "dash in": "dashes in", "dash away": "dashes away",
            "jump": "jumps", "shield": "shields", "dodge": "rolls or dodges", "projectile": "shoots"}
 COLOURS = ((255, 60, 60), (255, 190, 40), (110, 220, 130))
+DID = {"attack": "Attacked", "grab": "Grabbed", "shield": "Shielded", "jump": "Jumped", "dodge": "Dodged"}
 MOVES = {key: label.lower() for _, _, listed in moves.CATEGORIES for key, label in listed}
 HOME = Path(os.path.expanduser("~"))
 FILES = (HOME / ".bubble-theory" / "ranges.json",
@@ -97,30 +91,11 @@ def habits_in(data):
     return {int(c): h for c, h in found.items()} if isinstance(found, dict) else {}
 
 
-def colours(kind):
-    """Inner ring, outer ring, beyond both. Close is good for your own attacks, bad for reacting to theirs."""
-    return COLOURS[::-1] if kind == "works" else COLOURS
-
-
 def label(kind, state, outer_known=True):
     """What the ring the opponent is in means. Without an outer ring, only the inner one is known."""
-    if state == 2 and not outer_known and kind in ("habits", "works"):
-        return "outside commit range" if kind == "habits" else "attacks no longer pay off"
+    if kind == "habits" and state == 2 and not outer_known:
+        return "outside commit range"
     return STATES[kind][state]
-
-
-def works_in(data):
-    """{character id: where their attacks work} for the characters there are enough games with."""
-    found = data.get("works")
-    return {int(c): w for c, w in found.items()} if isinstance(found, dict) else {}
-
-
-def works_for(saved, char):
-    """(where attacks work, borrowed from), like habits_for."""
-    if char in saved or not saved:
-        return saved.get(char), None
-    most = max(saved, key=lambda c: sum(b[0] for b in saved[c]["bands"] if b))
-    return saved[most], most
 
 
 def move_name(char, key):
@@ -130,17 +105,6 @@ def move_name(char, key):
     if key == "downb" and char.name == "JIGGLYPUFF":
         return "Rest"
     return MOVES.get(key, key)
-
-
-def best_moves(works, distance, char):
-    """How my attacks have gone from this distance, and my best moves there, as lines of text."""
-    k = int(distance // works["step"])
-    band = works["bands"][k] if k < len(works["bands"]) else None
-    if not band:
-        return ["too few of your attacks from this far away"]
-    lines = [f"your attacks hit {band[1]:.0%}, punished {band[2]:.0%}"]
-    best = [f"{move_name(char, key)} {hit:.0%} (punished {lost:.0%})" for key, hit, lost, _ in works["moves"][k][:2]]
-    return lines + (["Best from here: " + ", ".join(best)] if best else [])
 
 
 def measured(data):

@@ -868,7 +868,7 @@ def test_menu_choices_are_capitalized_and_still_set_the_option():
     assert find("contrast").currentText() == "Bands" and find("cover").currentText() == "Screen"
     for name, choices in (("contrast", ("normal", "high", "bands")), ("show", ("fill", "outline", "both")),
                           ("cover", ("game", "window", "screen")), ("display", ("heatmap", "bubble", "both")),
-                          ("bubble", ("works", "answers", "habits", "time")), ("attacks", ("both", "hitboxes", "grabs"))):
+                          ("bubble", ("habits", "answers", "time")), ("attacks", ("both", "hitboxes", "grabs"))):
         box = find(name)
         assert all(word[0].isupper() or word == "or" for i in range(box.count()) for word in box.itemText(i).split())
         seen = []

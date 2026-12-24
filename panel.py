@@ -109,8 +109,8 @@ def make_panel(args, on_close):
 
     # -- player bubble ---------------------------------------------------------
     ring = group("Player Bubble", "bubble_group")
-    choice("Shows", "bubble", (("Where Attacks Work", "works"), ("Reaction or Read?", "answers"),
-                               ("Spacing Habits", "habits"), ("Reaction Time", "time")), ring)
+    choice("Shows", "bubble", (("Spacing Habits", "habits"), ("Reaction or Read?", "answers"),
+                               ("Reaction Time", "time")), ring)
     known = bubble.players()
     names = [("Me" if k == bubble.ME else k, k) for k in known]
     first = group("First Player", "first_group", ring)

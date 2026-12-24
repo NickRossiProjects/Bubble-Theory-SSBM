@@ -184,9 +184,9 @@ def test_where_attacks_work_is_found():
         found = np.array([[outcomes.model(attacker(pays, even, seed=s))["rings"][n][0] for n in ("pays", "even")]
                           for s in range(6)])
         assert np.all(abs(found.mean(0) - (pays, even)) < 3.5), found
-    saved = outcomes.for_overlay(attacker(25, 35))
-    assert saved["pays"] < saved["even"] and len(saved["moves"][2]) == 2 and saved["bands"][2][1] > saved["bands"][2][2]
-    assert outcomes.for_overlay(attacker(25, 35, games=3)) is None                    # too few
+    m = outcomes.model(attacker(25, 35))
+    assert len(m["moves"][2]) == 2 and m["bands"][2][1] > m["bands"][2][2]
+    assert outcomes.model(attacker(25, 35, games=3)) is None                          # too few
 
 
 def test_answers_to_an_attack():
@@ -201,15 +201,16 @@ def test_answers_to_an_attack():
         if hurt:
             me.hurt[hurt:hurt + 3] = True
         return events.answers(me, op)
-    assert play(54) == [[4, 0]] and play(68, hit=True) == [[18, 1]]
+    assert play(54) == [[4, 0, 0]] and play(68, hit=True) == [[18, 1, 0]]
     assert play(54, gap=60) == play(40) == play(54, hurt=52) == play(110) == []
 
 
 def test_share_of_early_answers():
     import outcomes
-    games = [{"answers": [[5, 1]] * 6 + [[20, 0]] * 4}] * 10
+    games = [{"answers": [[5, 1, 0]] * 5 + [[5, 0, 2]] + [[20, 0, 1]] * 4}] * 10
     found = outcomes.answers(games, 15.0)
     assert (found["n"], found["early"], found["early_won"], found["late_won"]) == (100, .6, 1.0, 0.0)
+    assert found["kinds"] == {"attack": [50, 1.0], "grab": [40, 0.0]}                 # too few shields
     assert outcomes.answers(games[:2]) is None and outcomes.answers(games, 4)["early"] == 0
 
 
