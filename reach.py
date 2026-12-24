@@ -688,8 +688,22 @@ class Planner:
                         self.paint_fixed(data, fixed, self.target(chain))
 
 
+def spent_until(data, spent):
+    """Last frame of the hit that connected on frame `spent` of a move.
+
+    A hitbox touches the same character once. Only after a gap (each kick of a drill) is it a new hit.
+    """
+    if spent is None:
+        return -1
+    live = {int(f) for f, on in zip(data[0], data[6]) if on.any()}
+    end = next((f for f in sorted(live) if f >= spent), spent)
+    while end + 1 in live:
+        end += 1
+    return end
+
+
 def compute(p, window, stats=None, enabled=ALL, cell=CELL, split_grabs=False, off=frozenset(),
-            projectiles=(), edges=None, stun=0):
+            projectiles=(), edges=None, stun=0, spent=None):
     """Earliest frame (1..window) each cell can be hit, NEVER if it cannot. Row 0 is the bottom.
 
     Cells are relative to the character's position.
@@ -697,6 +711,7 @@ def compute(p, window, stats=None, enabled=ALL, cell=CELL, split_grabs=False, of
     (dx, dy, vx, vy, frames of life, radius, vertical acceleration).
     edges: (left, right) of the surface underfoot, relative to the character.
     stun: frames of shieldstun still to run, after any hitlag.
+    spent: the frame of the current move that already connected. That hit cannot land twice.
     With split_grabs, returns (strikes, grabs) as two grids instead of one.
     """
     stats = stats or stats_module.FALLBACK[p.character]
@@ -713,7 +728,7 @@ def compute(p, window, stats=None, enabled=ALL, cell=CELL, split_grabs=False, of
     data = move_arrays(p.character, action)
     if data is not None and data[6].any() and planner.allows((action,)):
         idx, lx, ly = data[0], data[1], data[2]
-        left = idx > p.action_frame
+        left = idx > max(p.action_frame, spent_until(data, spent))
         if left.any():
             done = np.searchsorted(idx, p.action_frame, side="right") - 1
             x0, y0 = (lx[done], ly[done]) if done >= 0 else (0.0, 0.0)

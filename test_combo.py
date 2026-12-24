@@ -135,3 +135,36 @@ def test_panel(monkeypatch):
     for name in ("stun", "combo"):
         box.findChild(QtWidgets.QCheckBox, name).setChecked(True)
     assert args.stun and args.combo and counted.isVisible() and app
+
+
+def test_a_hit_is_not_its_own_follow_up():
+    """A hitbox that connected cannot hit again, but the next kick of a drill can."""
+    A = melee.Action
+    up_air = reach.move_arrays(melee.Character.CPTFALCON, A.UAIR.value)     # active 6-13
+    drill = reach.move_arrays(FOX, A.DAIR.value)                           # 5-6, 8-9, ...
+    assert reach.spent_until(up_air, 6) == reach.spent_until(up_air, 5) == 13
+    assert reach.spent_until(drill, 5) == 6 and reach.spent_until(drill, None) == -1
+    falcon = player(melee.Character.CPTFALCON, A.UAIR.value, False, y=10.0, action_frame=6)
+    assert reach.compute(falcon, 6).min() == 1 and reach.compute(falcon, 6, spent=6).min() == reach.NEVER
+    fox = player(FOX, A.DAIR.value, False, y=10.0, action_frame=5)
+    assert reach.compute(fox, 6, spent=5).min() == 3
+
+
+def test_contacts_are_remembered_for_the_move():
+    s = overlay.Source(fake(), overlay.parse([]))
+    def see(action, frame, lag, foe_lag=0):
+        s.note_contacts([((1, 0), player(FOX, action, action_frame=frame, hitlag_left=lag)),
+                         ((2, 0), player(FALCO, 88, hitstun_frames_left=20, hitlag_left=foe_lag))])
+        return s.contacts.get((1, 0))
+    up_tilt = melee.Action.UPTILT.value
+    assert see(up_tilt, 5, 0) is None
+    assert see(up_tilt, 6, 4, 4) == (up_tilt, 6) == see(up_tilt, 9, 0)
+    assert see(up_tilt, 1, 0) is None                                 # a second up tilt is a new hit
+    see(up_tilt, 6, 4, 4)
+    assert see(melee.Action.UPSMASH.value, 7, 0) is None
+
+
+def test_later_than_ten_frames_is_out_of_reach():
+    seen = [verdict(gap, 6) for gap in range(8, 100, 2)]
+    late = [f for word, f in seen if word == combo.NO and f is not None]
+    assert late and max(late) <= 10 and (combo.NO, None) in seen

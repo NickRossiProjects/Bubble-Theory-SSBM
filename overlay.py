@@ -333,6 +333,7 @@ class Source:
         self.falling = {}                       # projectile -> (time, speed, gravity)
         self.lines = []                         # DI paths: [(kind, world points)]
         self.marks = []                         # (position, collision box) in hitstun
+        self.contacts = {}                      # attacker -> (move, its frame when it last connected)
         self.verdicts = {}                      # stunned character -> (verdict, words)
         self.stuns = []                         # (port, player, frames left, kind)
         self.one, self.two = Bubble(args), Bubble(args, second=True)
@@ -403,10 +404,21 @@ class Source:
                 tuple((b, b.port(), b.spans()) for b in (self.one, self.two)
                       if b.port() and b.kind == "time"), a.combo)
 
+    def note_contacts(self, players):
+        """Remember which hit of a move has connected, so it is not counted as its own follow-up."""
+        for key, p, *_ in players:
+            action, frame = p.action.value, p.action_frame
+            if p.hitlag_left > 0 and not combo.stun(p)[0] and any(
+                    q.hitlag_left > 0 and combo.stun(q)[0] for k, q, *_ in players if k[0] != key[0]):
+                self.contacts[key] = action, frame
+            elif key in self.contacts and (self.contacts[key][0] != action or frame < self.contacts[key][1]):
+                del self.contacts[key]          # another move, or the same one again
+
     def judge(self, players, launches, settings):
         """Whether the nearest opponent can hit each stunned character in time."""
         enabled, attacks, off = settings[1], settings[8], settings[9]
         out = {}
+        self.note_contacts(players)
         for key, p, _, _, _, shield in players:
             left, kind = combo.stun(p, shield)
             others = {k: q for k, q, *_ in players if k[0] != key[0]}
@@ -416,7 +428,8 @@ class Source:
             _, foe, values, shots, edges, stun = next(q for q in players if q[0] == by)
             ahead = min(left + combo.SHORT, combo.LONGEST)
             grid = common.select(*reach.compute(foe, ahead, values, enabled, combo.CELL, split_grabs=True, off=off,
-                                                projectiles=shots, edges=edges, stun=stun), attacks, False)[0]
+                                                projectiles=shots, edges=edges, stun=stun,
+                                                spent=self.contacts.get(by, (0, None))[1]), attacks, False)[0]
             launch = launches.get(key[0]) if key[1] == 0 else None
             verdict, frames = combo.judge(
                 combo.reachable(grid), (foe.position.x, foe.position.y), combo.flights(p, launch),
@@ -659,12 +672,13 @@ def make_widget(source, args, pid=None):
                 spot = [(player.position.x, player.position.y + 19, 0)]
                 at = QtCore.QPointF(*(project(cam, spot, camera_aspect) * (pw, ph) + (x, y))[0])
                 verdict, words = source.verdicts.get(key, (None, "")) if args.combo else (None, "")
-                tint = combo.COLOURS.get(verdict, (255, 255, 255))
-                rows = [(str(left), 0.05)] if args.stun else []
+                caption = "SHIELDSTUN REMAINING" if kind == "shield" else "STUN REMAINING"
+                white = (255, 255, 255)
+                rows = [(f"{left}f", 0.05, white), (caption, 0.02, white)] if args.stun else []
                 if words:
-                    rows.append((words, 0.026))
+                    rows.append((f"Follow-up: {words}", 0.026, combo.COLOURS[verdict]))
                 bottom = at.y()
-                for text, size in reversed(rows):           # upwards from just above the head
+                for text, size, tint in reversed(rows):           # upwards from just above the head
                     font = QtGui.QFont(painter.font())
                     font.setBold(True)
                     font.setPixelSize(max(12, int(ph * size)))
@@ -722,9 +736,11 @@ def parse(argv=None):
     ap.add_argument("--cover", choices=("game", "screen"), default="game",
                     help="size the overlay to Dolphin's window, or to the whole monitor")
     ap.add_argument("--window-width", type=float, default=100, help="overlay width, percent")
-    ap.add_argument("--window-height", type=float, default=100, help="overlay height, percent")
+    ap.add_argument("--window-height", type=float, default=90.6,
+                    help="overlay height, percent (default 90.6; use 100 for fullscreen windowed)")
     ap.add_argument("--window-x", type=int, default=0, help="move the overlay right, pixels")
-    ap.add_argument("--window-y", type=int, default=0, help="move the overlay down, pixels")
+    ap.add_argument("--window-y", type=int, default=-5,
+                    help="move the overlay down, pixels (default -5; use 0 for fullscreen windowed)")
     ap.add_argument("--rect", type=lambda s: [int(v) for v in s.split(",")],
                     help="x,y,width,height of the game picture (needed outside Windows)")
     args = ap.parse_args(argv)

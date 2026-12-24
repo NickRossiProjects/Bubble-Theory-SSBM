@@ -33,7 +33,7 @@ closing it quits the overlay.
 | `--disable dash shield` | turn options off (list below), or `all` | all on |
 | `--cell 0.2` | heatmap pixel size, down to 0.15 (coarsened above 8 frames ahead to keep up) | 0.15 |
 | `--cover screen` | size the overlay to the whole monitor instead of Dolphin's window | game |
-| `--window-width 110` `--window-height 95` | resize the overlay window, percent | 100 |
+| `--window-width 110` `--window-height 95` | resize the overlay window, percent | 100, 90.6 |
 | `--window-x 10` `--window-y -20` | move the overlay window, pixels | 0 |
 | `--outline-cell 0.3` | pixel size of the edges, down to 0.1; finer than `--cell` smooths them (up to 8 frames ahead) | 0.1 |
 | `--di-lines` | predicted path of characters in hitstun, also while paused | off |
@@ -139,6 +139,8 @@ Two options in **Stun and combos** in the settings, or `--stun` and `--combo`:
   - *depends on DI*: only some of the lines can be hit.
   - *not true, 3f late* or *out of reach*: nothing connects before they can act. It may still work if
     they react badly.
+  - Only a new hit counts: the rest of a hitbox that already connected does not, but each kick of a
+    drill does. Anything more than 10 frames after the stun is *out of reach*.
   - On shield: *no gap*, or how late the next hit is.
 
 DI is still open during hitlag, so the check covers no DI and full DI both ways. After hitlag it is

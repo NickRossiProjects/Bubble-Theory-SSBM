@@ -13,7 +13,7 @@ import reach
 CELL = 1.0
 BODY, HEIGHTS = 3.5, (4.0, 8.0, 11.0)      # radius of the body, and points up its middle
 LONGEST = 60                               # frames looked ahead at most
-SHORT = 15                                 # a miss by more than this is just out of reach
+SHORT = 10                                 # a follow-up later than this after the stun is no follow-up
 TRUE, DEPENDS, NO = "true", "depends", "no"
 COLOURS = {TRUE: (110, 220, 130), DEPENDS: (255, 190, 40), NO: (200, 200, 200)}
 

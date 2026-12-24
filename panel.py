@@ -239,15 +239,16 @@ def make_panel(args, on_close):
     number("Window height (%)", "window_height", 25.0, 300.0, 0.5, form=sizing)
     number("Window right (px)", "window_x", -4000, 4000, form=sizing)
     number("Window down (px)", "window_y", -4000, 4000, form=sizing)
-    replay = QtWidgets.QPushButton("Nick's Replay")
-    replay.setObjectName("nicks_replay")
+    full = QtWidgets.QPushButton("Fullscreen Windowed")
+    full.setObjectName("fullscreen_windowed")
+    full.setToolTip("Sets the height to 100% and the offset down to 0")
 
-    def nicks_replay():
-        for name, value in (("window_height", 90.6), ("window_y", -5)):
+    def fullscreen_windowed():
+        for name, value in (("window_height", 100), ("window_y", 0)):
             sizing.parentWidget().findChild(QtWidgets.QAbstractSpinBox, name).setValue(value)
 
-    replay.clicked.connect(lambda _=False: nicks_replay())
-    sizing.addRow(replay)
+    full.clicked.connect(lambda _=False: fullscreen_windowed())
+    sizing.addRow(full)
     number("Drawing scale", "scale", 0.3, 3.0, 0.01, form=sizing)
     number("Drawing stretch", "stretch", 0.3, 3.0, 0.01, form=sizing)
     number("Drawing right (%)", "shift_x", -100.0, 100.0, 0.5, form=sizing)

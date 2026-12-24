@@ -202,8 +202,10 @@ def test_manual_alignment():
 
 def test_window_resizing():
     base = (100, 200, 800, 600)
-    assert overlay.window_rect(base, overlay.parse([])) == base
-    args = overlay.parse(["--window-width", "150", "--window-height", "50", "--window-x", "10"])
+    full = ["--window-height", "100", "--window-y", "0"]
+    assert overlay.window_rect(base, overlay.parse(full)) == base
+    args = overlay.parse(["--window-width", "150", "--window-height", "50", "--window-x", "10",
+                          "--window-y", "0"])
     assert overlay.window_rect(base, args) == (-90, 350, 1200, 300)
 
 
@@ -632,13 +634,14 @@ def test_every_listed_special_has_data_and_a_toggle(char):
         assert moves.move_key(char, chain) in moves.MOVE_KEYS, chain
 
 
-def test_nicks_replay_button():
+def test_fullscreen_windowed_button():
     from PySide6 import QtWidgets
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     args = overlay.parse([])
     window = panel.make_panel(args, lambda: None)
-    window.findChild(QtWidgets.QPushButton, "nicks_replay").click()
-    assert args.window_height == 90.6 and args.window_y == -5
+    assert args.window_height == 90.6 and args.window_y == -5          # sized for a normal window
+    window.findChild(QtWidgets.QPushButton, "fullscreen_windowed").click()
+    assert args.window_height == 100 and args.window_y == 0
 
 
 @pytest.mark.parametrize("state", [369, 370, 371, 372])
