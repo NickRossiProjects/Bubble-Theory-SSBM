@@ -168,3 +168,32 @@ def test_later_than_ten_frames_is_out_of_reach():
     seen = [verdict(gap, 6) for gap in range(8, 100, 2)]
     late = [f for word, f in seen if word == combo.NO and f is not None]
     assert late and max(late) <= 10 and (combo.NO, None) in seen
+
+
+def test_looking_a_short_way_first_changes_nothing(monkeypatch):
+    for frames in (4, 12, 20, 35, 50):
+        s = stunned(monkeypatch, "--combo", frames=frames)
+        s.next()
+        quick = s.verdicts
+        monkeypatch.setattr(combo, "SOON", 60)
+        s.next()
+        assert s.verdicts == quick
+        monkeypatch.undo()
+
+
+def test_the_check_never_holds_up_the_heatmap(monkeypatch):
+    import threading
+    s = stunned(monkeypatch, "--stun", "--combo")
+    s.pool = s.checker = None
+    s.close()
+    s = overlay.Source(s.game, s.args, background=True)
+    gate = threading.Event()
+    monkeypatch.setattr(s, "judge", lambda *a: gate.wait(20) and {})
+    for _ in range(200):
+        s.next()
+        if s.drawn:
+            break
+        threading.Event().wait(0.02)
+    assert s.drawn and s.checking and not s.checking.done()
+    gate.set()
+    s.close()

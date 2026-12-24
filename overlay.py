@@ -328,8 +328,10 @@ class Source:
         self.game, self.args = game, args
         self.history = collections.deque()      # (time read, snapshot)
         self.pool = concurrent.futures.ThreadPoolExecutor(1) if background else None
+        self.checker = concurrent.futures.ThreadPoolExecutor(1) if background else None
         self.workers = concurrent.futures.ThreadPoolExecutor(min(4, os.cpu_count() or 1))
         self.job, self.drawn, self.cache = None, [], {}
+        self.checking = None                    # the follow-up check being worked out
         self.falling = {}                       # projectile -> (time, speed, gravity)
         self.lines = []                         # DI paths: [(kind, world points)]
         self.marks = []                         # (position, collision box) in hitstun
@@ -341,6 +343,7 @@ class Source:
     def close(self):
         if self.pool:
             self.pool.shutdown(cancel_futures=True)
+            self.checker.shutdown(cancel_futures=True)
         self.workers.shutdown(cancel_futures=True)
 
     def snapshot(self):
@@ -402,7 +405,7 @@ class Source:
                 common.line_width(a), a.grab_colour, a.attacks, common.moves_off(a),
                 common.detail(a), a.display, frozenset(a.ports),
                 tuple((b, b.port(), b.spans()) for b in (self.one, self.two)
-                      if b.port() and b.kind == "time"), a.combo)
+                      if b.port() and b.kind == "time"))
 
     def note_contacts(self, players):
         """Remember which hit of a move has connected, so it is not counted as its own follow-up."""
@@ -418,7 +421,6 @@ class Source:
         """Whether the nearest opponent can hit each stunned character in time."""
         enabled, attacks, off = settings[1], settings[8], settings[9]
         out = {}
-        self.note_contacts(players)
         for key, p, _, _, _, shield in players:
             left, kind = combo.stun(p, shield)
             others = {k: q for k, q, *_ in players if k[0] != key[0]}
@@ -426,21 +428,25 @@ class Source:
                 continue
             by = bubble.nearest(p, others)
             _, foe, values, shots, edges, stun = next(q for q in players if q[0] == by)
-            ahead = min(left + combo.SHORT, combo.LONGEST)
-            grid = common.select(*reach.compute(foe, ahead, values, enabled, combo.CELL, split_grabs=True, off=off,
-                                                projectiles=shots, edges=edges, stun=stun,
-                                                spent=self.contacts.get(by, (0, None))[1]), attacks, False)[0]
             launch = launches.get(key[0]) if key[1] == 0 else None
-            verdict, frames = combo.judge(
-                combo.reachable(grid), (foe.position.x, foe.position.y), combo.flights(p, launch),
-                max(p.hitlag_left, 0), min(left, combo.LONGEST), grounded=launch is None)
+            paths, spent = combo.flights(p, launch), self.contacts.get(by, (0, None))[1]
+            # A true follow-up is nearly always an early one, so look a short way first: it is much quicker.
+            full = min(left + combo.SHORT, combo.LONGEST)
+            for ahead in sorted({min(full, combo.SOON), full}):
+                grid = common.select(*reach.compute(foe, ahead, values, enabled, combo.CELL, split_grabs=True, off=off,
+                                                    projectiles=shots, edges=edges, stun=stun, spent=spent),
+                                     attacks, False)[0]
+                verdict, frames = combo.judge(
+                    combo.reachable(grid), (foe.position.x, foe.position.y), paths,
+                    max(p.hitlag_left, 0), min(left, combo.LONGEST), grounded=launch is None)
+                if verdict == combo.TRUE:
+                    break
             out[key] = verdict, combo.describe(verdict, frames, kind)
         return out
 
     def render(self, players, launches, settings):
         window, enabled, cell, contrast, alpha, show, width, purple, attacks, off, detail, *rest = settings
-        display, shown, timed, judged = rest
-        self.verdicts = self.judge(players, launches, settings) if judged else {}
+        display, shown, timed = rest
         several = len({k[0] for k, *_ in players if k[0] in shown}) > 1
 
         def one(player):
@@ -484,7 +490,7 @@ class Source:
         now = self.snapshot()
         if now is None:                      # never leave a heatmap up in a blocked mode
             self.history.clear()
-            self.drawn, self.job, self.lines, self.marks = [], None, [], []
+            self.drawn, self.job, self.checking, self.lines, self.marks = [], None, None, [], []
             self.stuns, self.verdicts = [], {}
             self.one.clear()
             self.two.clear()
@@ -499,6 +505,16 @@ class Source:
                 left, kind = combo.stun(p, shield)
                 if left:
                     self.stuns.append((key, p, left, kind))
+        self.note_contacts(players)
+        if not self.args.combo:
+            self.verdicts, self.checking = {}, None
+        elif self.pool is None:
+            self.verdicts = self.judge(players, launches, self.settings())
+        else:                                # on its own, so that it never holds up the heatmap
+            if self.checking and self.checking.done():
+                self.verdicts, self.checking = self.checking.result(), None
+            if self.checking is None:
+                self.checking = self.checker.submit(self.judge, players, launches, self.settings())
         if self.pool is None:
             self.drawn = self.render(players, launches, self.settings())
         else:
