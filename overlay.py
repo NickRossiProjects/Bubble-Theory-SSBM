@@ -695,7 +695,7 @@ def make_widget(source, args, pid=None):
                 rows = [(f"{left}f", 0.05, white), (caption, 0.02, white)] if args.stun else []
                 if words:
                     rows.append((f"Follow-up: {words}", 0.026, combo.COLOURS[verdict]))
-                bottom = at.y()
+                bottom, texts, back = at.y(), [], QtCore.QRectF()
                 for text, size, tint in reversed(rows):           # upwards from just above the head
                     font = QtGui.QFont(painter.font())
                     font.setBold(True)
@@ -703,9 +703,17 @@ def make_widget(source, args, pid=None):
                     wide = QtGui.QFontMetricsF(font).horizontalAdvance(text)
                     shape = QtGui.QPainterPath()
                     shape.addText(QtCore.QPointF(at.x() - wide / 2, bottom), font, text)
+                    texts.append((shape, tint))
+                    back = back.united(shape.boundingRect())
+                    bottom -= font.pixelSize() * 1.1
+                if texts:                    # a dark panel, so the game's own player marker does not show through
+                    pad = max(5.0, ph * 0.01)
+                    panel = QtGui.QPainterPath()
+                    panel.addRoundedRect(back.adjusted(-pad * 1.4, -pad, pad * 1.4, pad), pad, pad)
+                    painter.fillPath(panel, QtGui.QColor(12, 14, 20, 215))
+                for shape, tint in texts:
                     painter.strokePath(shape, QtGui.QPen(QtGui.QColor(0, 0, 0), 4))
                     painter.fillPath(shape, QtGui.QColor(*tint))
-                    bottom -= font.pixelSize() * 1.1
             on = {b.port(): b for b in showing}
             named = [l for l in layers if l[0][0] in args.ports or l[0][0] in on]
             for row, ((port, _), _, player, _) in enumerate(named):

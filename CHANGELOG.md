@@ -2,6 +2,7 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.17** Dark background behind the stun number and follow-up text.
 - **v33.16** DI lines have their own port ticks. Unticked moves no longer count while already
   under way (get-up attacks, landing hitboxes, later parts of specials). Unticking Neutral special in "Moves counted" also leaves lasers
   already in flight out of the follow-up check.
