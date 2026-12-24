@@ -867,7 +867,7 @@ def test_menu_choices_are_capitalized_and_still_set_the_option():
     find = lambda name: w.findChild(QtWidgets.QComboBox, name)
     assert find("contrast").currentText() == "Bands" and find("cover").currentText() == "Screen"
     for name, choices in (("contrast", ("normal", "high", "bands")), ("show", ("fill", "outline", "both")),
-                          ("cover", ("game", "window", "screen")), ("display", ("heatmap", "overlap", "bubble", "both")),
+                          ("cover", ("game", "window", "screen")), ("display", ("heatmap", "bubble", "both")),
                           ("bubble", ("habits", "answers", "style", "time")), ("attacks", ("both", "hitboxes", "grabs"))):
         box = find(name)
         assert all(word[0].isupper() or word == "or" for i in range(box.count()) for word in box.itemText(i).split())
@@ -895,7 +895,7 @@ def test_overlap_is_where_both_can_hit():
 def overlapping(gap, *options):
     fox, falco = melee.Character.FOX, melee.Character.FALCO
     s = overlay.Source(fake(0x02, ((1, fox, 0.0), (2, falco, float(gap)))), overlay.parse(
-        ["--delay", "0", "--display", "overlap", "--window", "12", *options]))
+        ["--delay", "0", "--overlap", "--window", "12", *options]))
     return s, s.next()
 
 
@@ -917,3 +917,22 @@ def test_overlap_follows_when_only_the_second_player_moves():
     s.game = fake(0x02, ((1, melee.Character.FOX, 0.0), (2, melee.Character.FALCO, 36.0)))
     after = s.next()[1]
     assert np.count_nonzero(after[0][1][..., 3]) < np.count_nonzero(before[0][1][..., 3])
+
+
+def test_overlap_is_a_tick_box_and_goes_with_the_bubble():
+    from PySide6 import QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    s, (_, layers) = overlapping(30, "--display", "both", "--bubble", "time")
+    assert s.overlapping and s.one.bubble and sum(bool(image.size) for _, image, *_ in layers) == 1
+    box = panel.make_panel(s.args, lambda: None)
+    tick = box.findChild(QtWidgets.QCheckBox, "overlap")
+    assert tick.isChecked() and tick.text() == "Show only Reach Overlap" and tick.parent().objectName() == "heatmap_group"
+    tick.setChecked(False)
+    _, layers = s.next()
+    assert s.overlapping is None and all(image.size for _, image, *_ in layers)          # both heatmaps are back
+    tick.setChecked(True)
+    s.next()
+    assert s.overlapping
+    s.args.display = "bubble"
+    s.next()
+    assert not s.overlapping and app

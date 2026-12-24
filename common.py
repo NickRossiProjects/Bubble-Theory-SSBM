@@ -5,7 +5,7 @@ import numpy as np
 import moves
 import reach
 
-VERSION = "33.39"                     # see CHANGELOG.md
+VERSION = "33.40"                     # see CHANGELOG.md
 
 # The earliest frames in --contrast high when several characters are on screen.
 EARLY_COLOURS = {1: (255, 70, 200), 2: (40, 225, 240), 3: (255, 125, 20), 4: (190, 245, 50)}
@@ -40,8 +40,10 @@ def add_arguments(ap):
                     help="hide the reach heatmap while a true combo is on screen")
     ap.add_argument("--check-hitboxes", action="store_true",
                     help="compare the recorded hitboxes of every move used with the game's own")
-    ap.add_argument("--display", choices=("heatmap", "overlap", "bubble", "both"), default="heatmap",
-                    help="the reach heatmap, only where both characters' reach overlaps, your own bubble, or heatmap and bubble")
+    ap.add_argument("--display", choices=("heatmap", "bubble", "both"), default="heatmap",
+                    help="the reach heatmap, your own bubble, or both")
+    ap.add_argument("--overlap", action="store_true",
+                    help="heatmap: show only the area that both characters can hit")
     ap.add_argument("--me", type=int, choices=(1, 2, 3, 4), default=1, help="port the bubble goes on (default 1)")
     ap.add_argument("--player", default="me",
                     help="whose data shapes the bubble: me, or a connect code the Bubble Theory SLP Analyzer was run for")
@@ -118,11 +120,6 @@ def line_width(args):
 
 def enabled(args):
     return frozenset() if "all" in args.disable else reach.ALL - set(args.disable)
-
-
-def bubbles(display):
-    """Whether this display includes the player bubble."""
-    return display in ("bubble", "both")
 
 
 def overlap(reaches, cell):

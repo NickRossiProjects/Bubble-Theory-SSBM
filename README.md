@@ -32,7 +32,7 @@ characters, each is drawn in its port colour.
 Each spot is the best of one movement (dash, wavedash, jump, drop and so on) followed by one attack. A clear area means
 none of those reach it, not that it is safe. Under **Moves Counted** you can leave out moves and movement options.
 
-Set **Display** to **Reach Overlap** to see only the area that both characters could hit within the frames ahead. Red is where
+Tick **Show only Reach Overlap** to see only the area that both characters could hit within the frames ahead. Red is where
 both get there soonest. It uses the ports ticked under Heatmap, and shows nothing while the two are too far apart.
 
 ## Player bubble

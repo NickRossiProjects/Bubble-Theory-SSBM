@@ -142,7 +142,7 @@ def test_panel_changes_settings(name, value, monkeypatch):
     args = overlay.parse([])
     box = panel.make_panel(args, lambda: None)
     box.findChild(QtWidgets.QSpinBox, name).setValue(value)
-    box.findChild(QtWidgets.QComboBox, "display").setCurrentIndex(2)
+    box.findChild(QtWidgets.QComboBox, "display").setCurrentIndex(1)
     assert getattr(args, name) == value and args.display == "bubble" and app
 
 
@@ -323,9 +323,7 @@ def test_panel_shows_only_what_matters(monkeypatch):
     assert all(map(seen, ("counted_group", "times1", "other_times", "player2", "times2"))) and not seen("react")
     pick("display", 0)                                           # heatmap
     assert seen("heatmap_group") and seen("counted_group") and not seen("bubble_group")
-    pick("display", 1)                                           # overlap
-    assert seen("heatmap_group") and seen("counted_group") and not seen("bubble_group")
-    pick("display", 3)
+    pick("display", 2)
     assert seen("heatmap_group") and seen("bubble_group") and app
 
 

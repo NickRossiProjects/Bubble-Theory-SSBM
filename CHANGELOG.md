@@ -2,6 +2,7 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.40** Reach Overlap is now a tick box under Heatmap, so it can be used together with the bubble.
 - **v33.39** A new display, "Reach Overlap": only the area that both characters could hit within the frames ahead.
 - **v33.38** "Reaction or Read?" labels only attacks that threatened you, from their real hitboxes, facing and movement, and
   says whether each would have hit. Needs SLP Analyzer 1.14 for the usual share.
