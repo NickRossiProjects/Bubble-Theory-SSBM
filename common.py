@@ -5,7 +5,7 @@ import numpy as np
 import moves
 import reach
 
-VERSION = "33.29"                     # see CHANGELOG.md
+VERSION = "33.30"                     # see CHANGELOG.md
 
 # The earliest frames in --contrast high when several characters are on screen.
 EARLY_COLOURS = {1: (255, 70, 200), 2: (40, 225, 240), 3: (255, 125, 20), 4: (190, 245, 50)}
@@ -16,7 +16,7 @@ DI_COLOURS = {"none": (255, 255, 255), "max": (0, 230, 255), "stick": (255, 240,
 # The path flown is coloured by the stun left: violet as it runs out, pink, then yellow for plenty.
 STUN_COLOURS = ((0, (125, 75, 255)), (15, (255, 90, 200)), (30, (255, 225, 60)))
 ECB_COLOUR = (60, 255, 120)
-GRAB_COLOUR = (160, 40, 255)          # purple
+GRAB_COLOUR = (164, 88, 226)          # a soft purple, so it does not take over the picture
 FINE_WINDOW = 8                       # longest look-ahead with the finest pixels
 SMOOTH_WINDOW = 10                    # longest look-ahead with smoothed edges
 PORT_COLOURS = {1: (235, 55, 55), 2: (60, 125, 255), 3: (245, 195, 30), 4: (45, 200, 90)}
@@ -197,7 +197,7 @@ def heat_rgba(grid, window, style, port=None, alpha=110, show="fill", width=3, g
             np.putmask(img, edge & (grid <= window), _packed((20, 20, 20), min(255, alpha * 2)))
         if grabs is not None:
             held = grabs <= window
-            fade = 1.6 - 0.6 * (grabs[held] - 1.0) / max(window - 1, 1)     # early = stronger
+            fade = 1.3 - 0.5 * (grabs[held] - 1.0) / max(window - 1, 1)     # early = stronger
             rgba = np.empty((len(fade), 4), np.uint8)
             rgba[:, :3] = GRAB_COLOUR
             rgba[:, 3] = np.clip(alpha * fade, 0, 255).astype(np.uint8)

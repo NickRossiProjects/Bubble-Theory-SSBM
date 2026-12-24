@@ -7,9 +7,10 @@ from pathlib import Path
 LOG = Path.home() / ".bubble-theory" / "error.log"
 
 
-def wait_for_game(connect, title, every=1000):
+def wait_for_game(connect, title, every=1000, at_once=True):
     """Whatever connect() returns once it works, or None if the window is closed first.
 
+    at_once: False right after a game has closed, to give Dolphin a moment to go.
     connect: raises SystemExit with a sentence for the user while there is nothing to connect to.
     """
     import shiboken6
@@ -23,7 +24,7 @@ def wait_for_game(connect, title, every=1000):
         except (RuntimeError, OSError):            # Dolphin is still starting, or just closed
             return None, "Dolphin is open, but its game is not ready yet."
 
-    found, why = attempt()
+    found, why = attempt() if at_once else (None, "The last game closed.")
     if found:
         return found
     box = QtWidgets.QDialog()

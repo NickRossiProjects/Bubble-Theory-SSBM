@@ -2,6 +2,8 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.30** When the game or Dolphin closes, the overlay stays open and waits for the next one, keeping your settings.
+  Grab range is a softer, more see-through purple.
 - **v33.29** Character data. Dash attacks added for Jigglypuff, Luigi, Mario, Yoshi and Roy, and Roy's down air. Projectiles
   are predicted before they are fired for Mario, Dr. Mario, Luigi, Pikachu, Pichu, Ness and Sheik. Fox's and Falco's laser
   height corrected. Specials that were shown too early now start on the right frame (Ness, Mewtwo, Kirby, Luigi, Pikachu,

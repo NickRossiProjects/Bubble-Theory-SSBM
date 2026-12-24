@@ -558,6 +558,7 @@ def make_widget(source, args, pid=None):
     class Overlay(QtWidgets.QWidget):
         frame = None
         seen = None                        # last picture shape detected
+        game_closed = False
         placed = None                      # last window rectangle reported
         looking, looked = None, 0.0        # screen grab in progress, and when it started
         watcher = concurrent.futures.ThreadPoolExecutor(1)
@@ -571,7 +572,8 @@ def make_widget(source, args, pid=None):
         def tick(self):
             try:
                 self.frame = source.next()
-            except RuntimeError:           # game closed
+            except RuntimeError:
+                self.game_closed = True
                 QtWidgets.QApplication.quit()
             self.update()
 
@@ -962,31 +964,44 @@ def main():
         use_real_pixels()
     print(f"Bubble Theory v{common.VERSION}")
     if args.check:
-        found = connect()
-    else:
-        from PySide6 import QtGui, QtWidgets
-        app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
-        app.setWindowIcon(QtGui.QIcon(os.path.join(os.path.dirname(os.path.abspath(__file__)), "packaging", "overlay.png")))
-        found = waiting.wait_for_game(connect, f"Bubble Theory v{common.VERSION}")
-        if not found:
-            return
-        assert app
-    pid, game = found
-    try:
-        if args.check:
+        pid, game = connect()
+        try:
             check(game, args, pid)
-        else:
-            run(game, args, pid)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        import dolphin_memory_engine as dme
-        dme.un_hook()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            unhook()
+        return
+    from PySide6 import QtGui, QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
+    app.setWindowIcon(QtGui.QIcon(os.path.join(os.path.dirname(os.path.abspath(__file__)), "packaging", "overlay.png")))
+    app.setQuitOnLastWindowClosed(False)       # its windows close and open again between games
+    title, again = f"Bubble Theory v{common.VERSION}", False
+    while True:                                # the settings stay as they were from one game to the next
+        found = waiting.wait_for_game(connect, title, at_once=not again)
+        if not found:
+            break
+        pid, game = found
+        try:
+            again = run(game, args, pid)
+        except KeyboardInterrupt:
+            again = False
+        finally:
+            unhook()
+        if not again:
+            break
+        print("The game closed. Waiting for the next one.")
     print("Closed.")
 
 
+def unhook():
+    import dolphin_memory_engine as dme
+    dme.un_hook()
+
+
 def run(game, args, pid):
-    """Show the overlay until Ctrl+C or the game closes."""
+    """Show the overlay until the settings window or the game closes. Returns whether it was the game."""
+    import shiboken6
     from PySide6 import QtCore, QtWidgets
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
     source = Source(game, args, background=True)
@@ -1012,6 +1027,11 @@ def run(game, args, pid):
         if controls:
             controls.hide()
         source.close()
+        closed = widget.game_closed
+        for window in (widget, controls):      # on this thread, not whichever cleans up first
+            if window:
+                shiboken6.delete(window)
+    return closed
 
 
 if __name__ == "__main__":

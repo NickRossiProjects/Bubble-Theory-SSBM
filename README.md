@@ -17,7 +17,8 @@ You need Windows and Melee NTSC 1.02.
    the program is not signed.
 3. Start a match or a replay in Slippi Dolphin, windowed or borderless. The overlay opens by itself.
 
-Everything is set in the window that opens with it. Closing that window quits the overlay.
+Everything is set in the window that opens with it. Closing that window quits the overlay. If you close
+the game or Dolphin instead, the overlay waits for the next one and keeps your settings.
 
 If the drawing does not line up with the game, open **Picture > Window and Scaling**. For fullscreen windowed, press the
 **Fullscreen Windowed** button there. If it runs ahead of the game, raise **Delay**; if it trails, lower it.
