@@ -928,7 +928,8 @@ def make_widget(source, args, pid=None):
                 verdict, words = source.verdicts.get(key, (None, "")) if args.combo else (None, "")
                 caption = "SHIELDSTUN REMAINING" if kind == "shield" else "STUN REMAINING"
                 white = (255, 255, 255)
-                rows = [(f"{left}f", 0.05, white), (caption, 0.02, white)] if args.stun else []
+                number = combo.COLOURS[verdict] if words else white
+                rows = [(f"{left}f", 0.05, number), (caption, 0.02, white)] if args.stun else []
                 if words:
                     rows.append((f"Follow-up: {words}", 0.026, combo.COLOURS[verdict]))
                 bottom, texts, back = at.y(), [], QtCore.QRectF()

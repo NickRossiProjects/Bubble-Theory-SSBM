@@ -63,7 +63,8 @@ runs out. The small stick shows the DI they used. *DI 100%* bent the launch as f
 
 ## Stun and combos
 
-- **Frames of stun left:** how long until they can act.
+- **Frames of stun left:** how long until they can act. With the next setting on too, the number takes the
+  colour of its answer: green for true, amber for depends on DI, grey for not true.
 - **Can a follow-up hit in time?** Compares the nearest opponent's reach with where the victim is going.
 
   | It says | Meaning |

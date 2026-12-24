@@ -123,6 +123,27 @@ def test_it_is_drawn(monkeypatch, options):
     assert picture(*options) != picture(*plain) and app
 
 
+@pytest.mark.parametrize("answer", [combo.TRUE, combo.DEPENDS, combo.NO, None])
+def test_the_stun_number_takes_the_verdicts_colour(monkeypatch, answer):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    from PySide6 import QtCore, QtGui, QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    s = stunned(monkeypatch, "--stun", "--combo")
+    w = overlay.make_widget(s, s.args)
+    w.resize(730, 600)
+    w.frame = s.next()
+    s.verdicts = {(2, 0): (answer, "x")} if answer else {}
+    painted = []
+    fill = QtGui.QPainter.fillPath
+    monkeypatch.setattr(QtGui.QPainter, "fillPath", lambda p, path, brush: (
+        painted.append((path.boundingRect().height(), QtGui.QColor(brush).getRgb()[:3])), fill(p, path, brush))[1])
+    img = QtGui.QImage(730, 600, QtGui.QImage.Format_ARGB32)
+    img.fill(0)
+    w.render(img, QtCore.QPoint(), QtGui.QRegion(), QtWidgets.QWidget.RenderFlag(0))
+    number = max(p for p in painted if p[1] != (12, 14, 20))              # the tallest text
+    assert number[1] == (combo.COLOURS[answer] if answer else (255, 255, 255)) and app
+
+
 def test_panel(monkeypatch):
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     from PySide6 import QtWidgets
