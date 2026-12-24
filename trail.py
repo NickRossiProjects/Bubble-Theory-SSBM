@@ -13,7 +13,7 @@ import moves
 import reach
 
 HELD = {223, 224, 225, 226, 227, 228, 239, 240, 241, 242, 243}      # grabbed or being thrown
-THROWS = {219: "Forward throw", 220: "Back throw", 221: "Up throw", 222: "Down throw"}
+THROWS = {219: "Forward Throw", 220: "Back Throw", 221: "Up Throw", 222: "Down Throw"}
 NAMES = {key: label for _, _, listed in moves.CATEGORIES for key, label in listed}
 SETTLE = 6            # readings within which the damage and the new hitstun must both be seen
 JUMP = 60.0           # moving further than this between readings is a respawn or a replay being skipped

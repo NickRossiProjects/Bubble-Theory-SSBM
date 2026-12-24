@@ -456,24 +456,6 @@ def style_section(games):
             "walling.</p>" + table(["Style", "Attacks", "Share", "Hit", "Punished"], rows))
 
 
-def answer_section(games, e):
-    a = outcomes.answers(games, e["first"] if e.get("ok") else None)
-    if a is None:
-        return ""
-    won = lambda v: "too few" if v is None else pc(v)
-    says = {"attack": "You attack", "grab": "You grab", "shield": "You shield", "jump": "You jump",
-            "dodge": "You roll or spot dodge"}
-    return ("<h3>Reaction or read?</h3><p>When their attack threatens you and you are not already attacking or stuck, how "
-            f"soon you pick something. A threat is a hitbox that comes within 10 units of where you were when it began: "
-            f"{pc(a['threats'])} of these would have hit you. Under {a['limit']} frames is too soon to be a reaction, so it was a read or already decided. "
-            "Later ones had time to be a reaction, but need not be one. Dashing and walking are not counted.</p>"
-            '<div class="tiles">' + tile("Too soon to be a reaction", pc(a["early"]), f"of {a['n']:,} answers")
-            + tile("Early attacks that hit", won(a["early_won"]), "within 30 frames")
-            + tile("Later attacks that hit", won(a["late_won"]), "within 30 frames") + "</div>"
-            + table(["What you do", "Times", "Too soon to be a reaction"],
-                    [[says[kind], n, cell(round(n * early), n)] for kind, (n, early) in a["kinds"].items()]))
-
-
 def reaction(games, findings):
     pick = lambda want: [[x for x in g["stimuli"] if want(x)] for g in games]
     e = estimate(pick(lambda x: True))
@@ -645,7 +627,6 @@ def build(games, all_games, code, char, vs=None, other=None):
     findings = []
     name = char_name(char)
     react, e = reaction(all_games, findings)
-    react += answer_section(all_games, e)
     habit = habit_section(games, name, findings)
     works = works_section(games, char, findings)
     when = when_section(games, findings)

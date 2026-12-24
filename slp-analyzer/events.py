@@ -479,58 +479,6 @@ def picking(me, op, edge):
     return {"cells": rows, "kinds": kinds}
 
 
-ANSWER = 45                                               # frames after their attack begins
-ANSWERS = ("attack", "grab", "shield", "jump", "dodge")
-
-
-THREAT = 10.0                                             # units their attack may pass me by and still be a threat
-
-
-def body_gap(hx, hy, r, x, y):
-    """From a hitbox to the upright body of someone standing at x, y. Zero or less touches."""
-    low, high = y + BODY_R, y + BODY_H - BODY_R + 1.5
-    vy = low - hy if hy < low else high - hy if hy > high else 0.0
-    return float(np.hypot(x - hx, vy)) - r - BODY_R
-
-
-def threat(me, op, s, e):
-    """How near their attack came to where I was when it began, or None if it has no hitbox.
-
-    If they were stopped before it was over, the rest of it counts from where they were stopped.
-    """
-    x, y, best = me.x[s], me.y[s], None
-    parts = [(int(op.state[i]), int(round(op.age[i])), i) for i in range(s, e)]
-    if e < len(op.state) and (op.hurt[e] or op.held[e]):
-        state, age, last = parts[-1]
-        parts += [(state, f, last) for f in op.boxes.get(state, {}) if f > age]
-    for state, age, i in parts:
-        for bx, by, r in op.boxes.get(state, {}).get(age, ()):
-            gap = body_gap(op.x[i] + op.face[i] * bx, op.y[i] + by, r, x, y)
-            best = gap if best is None else min(best, gap)
-    return best
-
-
-def answers(me, op):
-    """[frames from the start of their attack to my next pick, whether it hit, which kind, whether theirs would have
-    hit me], for attacks that threatened me, unless I was already attacking or could not choose. Moving about is not a pick."""
-    near = {s: threat(me, op, s, e) for _, s, e in instances(op)}
-    near = {s: gap for s, gap in near.items() if gap is not None and gap <= THREAT}
-    theirs = np.array(sorted(near), int)
-    landed, out, used, stuck = struck(op, me), [], set(), me.hurt | me.held | me.gone
-    for i, kind in starts(me, op):
-        kind = {"aerial": "attack", "wavedash": "jump"}.get(kind, kind)
-        before = theirs[theirs < i]
-        if kind not in ANSWERS or not len(before):
-            continue
-        s = int(before[-1])
-        if (s in used or i - s > ANSWER or me.keys.get(int(me.state[s])) or me.down[s] or me.ledge[s]
-                or stuck[s:i].any()):
-            continue
-        used.add(s)
-        out.append([i - s, int(((landed >= i) & (landed <= i + 30)).any()), ANSWERS.index(kind), int(near[s] <= 0)])
-    return out
-
-
 # -- play style: how each attack was brought ----------------------------------------
 # The overlay's styles.py does the same live; test_styles.py keeps the two in step.
 
@@ -589,5 +537,5 @@ def extract(path, code):
             "minutes": len(me.state) / 3600, "attacks": moves, "exec": execution(me, op),
             "stimuli": stimuli(me, op), "decisions": decisions(me, op, moves),
             "habits": habits(me, op, EDGE.get(info["stage"], 80)),
-            "answers": answers(me, op), "styles": styles(me, op, moves),
+            "styles": styles(me, op, moves),
             "picking": picking(me, op, EDGE.get(info["stage"], 80))}

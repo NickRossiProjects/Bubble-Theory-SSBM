@@ -869,7 +869,7 @@ def test_menu_choices_are_capitalized_and_still_set_the_option():
     for name, choices in (("contrast", ("normal", "high", "bands")), ("region", ("all", "overlap", "exclusion")),
                           ("show", ("fill", "outline", "both")),
                           ("cover", ("game", "window", "screen")), ("display", ("heatmap", "bubble", "both")),
-                          ("bubble", ("habits", "answers", "style", "time")), ("attacks", ("both", "hitboxes", "grabs"))):
+                          ("bubble", ("habits", "style", "time")), ("attacks", ("both", "hitboxes", "grabs"))):
         box = find(name)
         assert all(word[0].isupper() or word == "or" for i in range(box.count()) for word in box.itemText(i).split())
         seen = []
@@ -963,3 +963,26 @@ def test_region_choice_goes_with_the_bubble():
     s.args.display = "bubble"
     s.next()
     assert not s.overlapping and app
+
+
+def headline(text):
+    """Whether every significant word is capitalized. Units in brackets, such as (px), are left alone."""
+    small = {"a", "an", "the", "and", "or", "but", "of", "in", "on", "for", "to", "at", "by", "as"}
+    words = [w for w in text.replace("-", " ").split() if w not in ("(px)", "(%)")]
+    words = [w.strip("()?:,") for w in words]
+    return all(w[0].isupper() or w[0].isdigit() or w in small and 0 < i < len(words) - 1 for i, w in enumerate(words) if w)
+
+
+def test_every_setting_has_headline_capitals():
+    from PySide6 import QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    assert headline("Keep For (Seconds)") and headline("Show Trajectory for No DI") and headline("Window Down (px)")
+    assert not headline("Frames ahead") and not headline("Frames Of stun")
+    box = panel.make_panel(overlay.parse([]), lambda: None)
+    texts = [w.text() for w in box.findChildren(QtWidgets.QAbstractButton)]
+    texts += [w.title() for w in box.findChildren(QtWidgets.QGroupBox)]
+    texts += [w.text() for w in box.findChildren(QtWidgets.QLabel) if w.objectName() not in ("combo_note", "hitbox_note")]
+    for combo_box in box.findChildren(QtWidgets.QComboBox):
+        texts += [combo_box.itemText(i) for i in range(combo_box.count()) if "#" not in combo_box.itemText(i)]
+    texts = [t for t in texts if t and not t.endswith(".")]
+    assert len(texts) > 90 and [t for t in texts if not headline(t)] == [] and app

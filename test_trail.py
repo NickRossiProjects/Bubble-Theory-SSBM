@@ -46,7 +46,7 @@ def test_two_moves_in_hitstun_are_a_true_combo():
     g.frame()
     assert g.hit(A.UPTILT.value) == []                                # one move is no combo yet
     combo, = g.hit(A.UAIR.value)
-    assert [(h.number, h.name, h.port) for h in combo.hits] == [(1, "Up tilt", 1), (2, "Up air", 1)]
+    assert [(h.number, h.name, h.port) for h in combo.hits] == [(1, "Up Tilt", 1), (2, "Up Air", 1)]
     assert all(h.circles == BOX for h in combo.hits)
     assert combo.hits[0].path[0] == (10.0, 5.0) and combo.hits[0].path[-1] == combo.hits[1].path[0] == (20.0, 5.0)
 
@@ -65,7 +65,7 @@ def test_it_stays_put_until_the_next_one():
     assert g.trail.current(g.t / 60, keep=5) == [] and g.trail.current(g.t / 60, keep=60) == [combo]
     assert g.hit(A.UPTILT.value) == [combo]                           # one hit does not replace it
     new, = g.hit(A.UPSMASH.value)
-    assert new is not combo and new.hits[1].name == "Up smash"
+    assert new is not combo and new.hits[1].name == "Up Smash"
 
 
 def test_a_gap_is_not_a_true_combo():
@@ -107,7 +107,7 @@ def test_projectile_and_throw():
     g.frame(A.GRAB.value, 8, foe=A.GRABBED.value)                     # grabbed out of the stun, then thrown
     g.frame(A.THROW_UP.value, 3, foe=A.THROWN_UP.value)
     combo, = g.frame(A.THROW_UP.value, 9, stun=30, damage=4)
-    assert [h.name for h in combo.hits] == ["Up tilt", "Projectile", "Up throw"]
+    assert [h.name for h in combo.hits] == ["Up Tilt", "Projectile", "Up Throw"]
 
 
 def test_losing_a_stock_ends_it():
@@ -265,7 +265,7 @@ def test_stick_is_drawn_with_the_di_lines(monkeypatch):
         w = overlay.make_widget(s, s.args)
         w.resize(640, 480)
         w.frame = s.next()
-        hit = trail.Hit(1, "Up tilt", 1, (), (0.0, 20.0))
+        hit = trail.Hit(1, "Up Tilt", 1, (), (0.0, 20.0))
         hit.stick = stick
         monkeypatch.setattr(s.trail, "latest", lambda ports: [hit])
         img = QtGui.QImage(640, 480, QtGui.QImage.Format_ARGB32)

@@ -16,7 +16,6 @@ import numpy as np
 import psutil
 
 import align
-import answers
 import bubble
 import combo
 import common
@@ -328,7 +327,7 @@ class Bubble:
 
     def __init__(self, args, second=False):
         self.args, self.second = args, second
-        self.threats = {}                       # opponent -> reach within my two reaction times
+        self.threats = {}                       # opponent -> reach within a quick and a typical reaction
         self.kind = "time"                      # which bubble is shown: "habits" or "time"
         self.load()
         self.clear()
@@ -337,11 +336,10 @@ class Bubble:
         return self.args.player2 if self.second else self.args.player
 
     def load(self):
-        """Read this player's habits and reaction times."""
+        """Read what the SLP Analyzer saved for this player."""
         self.player = self.wanted()             # "me" or a connect code
         data = bubble.players().get(self.player, {})
-        self.habits, self.times = bubble.habits_in(data), bubble.reactions(data)
-        self.usual, self.data = data.get("answers"), data
+        self.habits, self.data = bubble.habits_in(data), data
         self.said = None
 
     def clear(self):
@@ -351,8 +349,7 @@ class Bubble:
         self.notes, self.said = [], None        # lines of text, and the last response shown
         self.were = {}                          # port -> action last seen
         self.me = None                          # where to put it
-        self.flash = None                       # (frames I took, could it be a reaction, what I did, would theirs have hit)
-        self.answers = answers.Answers()
+        self.flash = None                       # (words, colour) of the attack just labelled
         self.style = styles.Styles()
         self.mix = None                         # ({style: share this game}, attacks, {style: usual share}, name)
 
@@ -363,8 +360,8 @@ class Bubble:
         return self.args.me
 
     def spans(self):
-        """Frames to look ahead: (quickest, typical). The settings window changes the first player's."""
-        return self.times if self.second else (self.args.react_first, self.args.react)
+        """Frames to look ahead: (quick, typical) reactions, the same for everyone."""
+        return self.args.react_first, self.args.react
 
     def update(self, current, count=0):
         """Move the bubble towards its newest shape and see where the opponent stands. count: the game's frame."""
@@ -373,12 +370,11 @@ class Bubble:
         self.eased, self.bubble, self.notes, self.flash, self.mix = now, None, [], None, None
         if self.wanted() != self.player:             # changed in the settings window
             self.load()
-            self.answers.reset()
             self.style.reset()
         me = current.get((self.port(), 0))
         others = {k: p for k, p in current.items() if k[0] != self.port()}
         habits, borrowed = bubble.habits_for(self.habits, me.character.value) if me else (None, None)
-        self.kind = (a.bubble if a.bubble in ("answers", "style") else "habits" if a.bubble == "habits" and habits else "time")
+        self.kind = ("style" if a.bubble == "style" else "habits" if a.bubble == "habits" and habits else "time")
         if a.display == "heatmap" or me is None or not (others or self.kind == "habits"):
             self.size, self.said, self.were = None, None, {}
             return
@@ -392,11 +388,8 @@ class Bubble:
         if self.kind == "style":
             self.follow_style(me, others, now, count)
             return
-        if self.kind == "answers":
-            self.follow_answers(me, others, now, count)
-            return
         if a.bubble == "habits":
-            self.notes = ["No spacing habits saved yet, run the Bubble Theory SLP Analyzer: showing reaction time"]
+            self.notes = ["No spacing habits saved yet, run the Bubble Theory SLP Analyzer: showing Reaction Time"]
         others = {k: p for k, p in others.items() if k in self.threats}
         if not others:
             self.size = None
@@ -419,27 +412,6 @@ class Bubble:
         self.mix = *self.style.mix(), usual, f"P{self.port()} {me.character.name}"
         if not usual:
             self.notes.append(f"No usual play style saved for {me.character.name} yet: run the latest SLP Analyzer")
-
-    def follow_answers(self, me, others, now, count):
-        """What to say when I answer an attack: whether I can have been reacting."""
-        self.answers.update(now, count, me, others)
-        quick = self.spans()[0]
-        if self.answers.last:
-            _, took, attack = self.answers.last
-            move, did, hits = attack.move, attack.did, attack.verdict()
-            who = next(iter(others.values())).character if len(others) == 1 else None
-            could = took >= quick
-            if self.answers.shown(now):
-                self.flash, self.me = (took, could, did, hits), me
-            self.notes.append(f"{bubble.DID[did]} {took}f after their {bubble.move_name(who, move) if who else 'attack'}: "
-                              + ("could be a reaction" if could else "too soon to be a reaction")
-                              + ("" if hits is None else ". It would have hit" if hits else ". It would have just missed"))
-        early, n = self.answers.early(quick)
-        self.notes.append(f"Last {n}: {early} too soon to be a reaction, {n - early} could be" if n else
-                          "Waiting for an attack that threatens you, and what you do after it")
-        if self.usual and "threats" in self.usual:           # SLP Analyzer 1.14 or later: the same count
-            self.notes.append(f"{'Your' if self.player == bubble.ME else 'Their'} usual: "
-                              f"{self.usual['early']:.0%} too soon to be a reaction")
 
     def follow_habits(self, habits, me, others, port, now):
         """Rings at my own distances, with what I usually do and how I usually respond."""
@@ -994,20 +966,9 @@ def make_widget(source, args, pid=None):
                     rows.append((f"Follow-up: {words}", 0.026, combo.COLOURS[verdict]))
                 sign(player, rows)
             for b in (source.one, source.two):
-                if b.flash and b.kind == "style":
+                if b.flash:
                     words, tint = b.flash
                     sign(b.me, [(words, 0.03, tuple(min(255, c + 60) for c in tint))])
-                elif b.flash:
-                    took, could, did, hits = b.flash
-                    tint = bubble.COLOURS[2] if could else bubble.COLOURS[1]
-                    white = (255, 255, 255)
-                    rows = [(f"{took}f", 0.05, tint),
-                            (f"{bubble.DID[did].upper()}: " + ("COULD BE A REACTION" if could else "TOO SOON TO BE A REACTION"),
-                             0.02, white)]
-                    if hits is not None:
-                        rows.append(("WOULD HAVE HIT" if hits else "WOULD HAVE JUST MISSED", 0.02,
-                                     (255, 150, 150) if hits else (190, 195, 205)))
-                    sign(b.me, rows)
             on = {b.port(): b for b in showing}
             named = [l for l in layers if l[0][0] in args.ports or l[0][0] in on]
             for row, ((port, _), _, player, _) in enumerate(named):
@@ -1016,7 +977,7 @@ def make_widget(source, args, pid=None):
                     text += f"  {args.window}f"
                 if port in on and on[port].bubble[2] is not None:
                     b, state = on[port], on[port].bubble[2]
-                    text += "" if b.player == bubble.ME else f" ({b.player})"
+                    text += "" if b.player == bubble.ME or b.kind == "time" else f" ({b.player})"
                     text += f"  {bubble.label(b.kind, state, b.bubble[1] is not None)}"
                     tint = tint if len(on) > 1 else bubble.COLOURS[state]
                 at = QtCore.QPointF(x + 10, y + 22 + 18 * row)
@@ -1123,11 +1084,9 @@ def parse(argv=None):
     if found is None:
         ap.error("--player2 must be one of: " + ", ".join(known))
     args.player2 = found
-    first, typical = bubble.reactions(known[args.player])
-    args.react = typical if args.react is None else args.react
-    args.react_first = min(first, args.react) if args.react_first is None else args.react_first
     if not (1 <= args.react_first <= 60 and 1 <= args.react <= 60):
-        ap.error("--react and --react-first must be 1-60")
+        ap.error("--react-first and --react must be 1-60")
+    args.react_first = min(args.react_first, args.react)
     args.auto_shape = args.picture_aspect is None
     args.picture_aspect = args.picture_aspect or 73 / 60
     return args

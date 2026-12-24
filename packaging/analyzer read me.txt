@@ -1,7 +1,7 @@
 BUBBLE THEORY SLP ANALYZER
 
 Keep this folder together and open "Bubble Theory SLP Analyzer" inside it. Choose your replay folder and press
-Analyze. The report opens in your browser, and the overlay picks up your reaction times and spacing habits the
+Analyze. The report opens in your browser, and the overlay picks up your spacing habits and play style the
 next time it starts. Everything stays on your computer.
 
 The first time, Windows may say it "protected your PC", because the program is not signed. If you downloaded it

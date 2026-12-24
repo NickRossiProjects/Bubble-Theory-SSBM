@@ -7,16 +7,13 @@ habits (default): rings at the distances where your own decisions change.
 With it, in words: what you usually do at this distance, and how you usually respond when the
 opponent starts something.
 
-answers: no rings. When you do something after an opponent's attack, how many frames it took: too soon
-to be a reaction, or late enough that it could be one.
-
 style: no rings. How each attack was brought: walling, running in, up close, or punishing a miss, and the
 mix this game next to the usual one.
 
-time: how close the nearest opponent can be before you cannot react, from your reaction times and
+time: how close the nearest opponent can be before you cannot react, from typical reaction times and
 what they can do from their current state.
-    red      they can land something before even your quickest reactions
-    amber    your quickest reactions would be in time, your typical one would not
+    red      they can land something before even a quick reaction
+    amber    a quick reaction would be in time, a typical one would not
     outside  you have time to react
 """
 import json
@@ -38,7 +35,7 @@ RAYS = np.stack([np.cos(ANGLES), np.sin(ANGLES)], 1)
 GROW, SHRINK = 0.35, 0.55       # share of the change applied per 1/60 s: calm, but quick to close
 GONE = BODY + 4.0               # smaller than this is not drawn
 ME = "me"
-DEFAULT = (15, 20)              # quickest and typical reaction, in frames
+QUICK, TYPICAL = 15, 20         # reactions in frames, the same for everyone
 STATES = {"time": ("too close to react", "might react", "time to react"),
           "habits": ("commit range", "mixed range", "movement range")}
 SPACIES = (1, 22)                                   # Fox and Falco: their specials span many states
@@ -46,8 +43,6 @@ NOTE = 1.5                      # seconds a response stays on screen
 HAPPENS = {"attack": "attacks", "grab": "grabs", "dash in": "dashes in", "dash away": "dashes away",
            "jump": "jumps", "shield": "shields", "dodge": "rolls or dodges", "projectile": "shoots"}
 COLOURS = ((255, 60, 60), (255, 190, 40), (110, 220, 130))
-DID = {"attack": "Attacked", "grab": "Grabbed", "shield": "Shielded", "jump": "Jumped", "dodge": "Dodged"}
-MOVES = {key: label.lower() for _, _, listed in moves.CATEGORIES for key, label in listed}
 HOME = Path(os.path.expanduser("~"))
 FILES = (HOME / ".bubble-theory" / "ranges.json",
          HOME / ".melee-lab" / "ranges.json",           # where versions before 33.12 looked
@@ -77,17 +72,6 @@ def players(files=FILES):
     return found
 
 
-def reactions(data):
-    """(quickest, typical) reaction in frames. Without a measurement, the usual gap or DEFAULT."""
-    try:
-        typical = min(60, max(1, round(data["react"])))
-    except (KeyError, TypeError, ValueError):
-        return DEFAULT
-    first = data.get("react_first")
-    first = round(first) if isinstance(first, (int, float)) else typical - (DEFAULT[1] - DEFAULT[0])
-    return min(typical, max(1, first)), typical
-
-
 def habits_in(data):
     """{character id: habits} for the characters there are enough games with."""
     found = data.get("habits")
@@ -106,27 +90,6 @@ def label(kind, state, outer_known=True):
     if kind == "habits" and state == 2 and not outer_known:
         return "outside commit range"
     return STATES[kind][state]
-
-
-def move_name(char, key):
-    """What players call a move."""
-    if key == "downb" and char.value in SPACIES:
-        return "shine"
-    if key == "downb" and char.name == "JIGGLYPUFF":
-        return "Rest"
-    return MOVES.get(key, key)
-
-
-def measured(data):
-    """My two reaction times in words, and whether they were measured or are only the usual ones."""
-    quick, typical = reactions(data)
-    times = f"{quick}f quickest, {typical}f typical"
-    if not isinstance(data.get("react"), (int, float)):
-        return f"{times}\nEstimates. Run the SLP Analyzer\nto measure yours."
-    games = f" from {data['games']:,} games" if isinstance(data.get("games"), int) else ""
-    if not isinstance(data.get("react_first"), (int, float)):
-        return f"{times}\nTypical measured{games},\nquickest estimated."
-    return f"{times}\nMeasured{games}."
 
 
 def harmless(char):

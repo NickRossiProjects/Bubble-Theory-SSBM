@@ -1,5 +1,6 @@
 # Changelog
 
+- **1.15** "Reaction or read?" is gone, and reaction times are no longer saved for the overlay.
 - **1.14** "Reaction or read?" counts only attacks that threatened you: their hitbox came within 10 units of where you were
   when it began.
 - **1.13** Play style: how often you wall, run in, stay close, bait or punish a miss, and how each goes. Feeds the overlay

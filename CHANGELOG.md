@@ -2,6 +2,8 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.43** "Reaction or Read?" is gone. Reaction Time uses the same times for everyone, 15 frames quick and 20 typical,
+  instead of each player's own. Every setting is capitalized like a headline.
 - **v33.42** A paler pink icon.
 - **v33.41** The heatmap has a Reach menu: Show All, Show Overlap Only, or Show Exclusion Only (where one can hit and the
   other cannot).

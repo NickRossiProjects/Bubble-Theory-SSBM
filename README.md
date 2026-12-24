@@ -3,7 +3,7 @@
 A live overlay for Super Smash Bros. Melee on Slippi Dolphin. It shows:
 
 - **where each character can hit** in the next few frames
-- **your own spacing habits**, as a bubble around your character, and whether you reacted or guessed
+- **your own spacing habits**, as a bubble around your character, and how you bring your attacks
 - **DI, stun and combos**: where a hit sends someone, how long they are stuck, and whether a follow-up is true
 
 It works in replays, versus, training and event mode, including both Training Mode builds. **It draws nothing online.**
@@ -26,7 +26,7 @@ of the game, raise **Delay**; if it trails, lower it.
 
 ## Reach heatmap
 
-Red is soonest and the edge is as far as they can get within **Frames ahead**. Purple is grab range. With several
+Red is soonest and the edge is as far as they can get within **Frames Ahead**. Purple is grab range. With several
 characters, each is drawn in its port colour.
 
 Each spot is the best of one movement (dash, wavedash, jump, drop and so on) followed by one attack. A clear area means
@@ -44,20 +44,17 @@ A bubble around you, sized by how you really play. It needs the
 | Shows | Inner ring | Outer ring | Beyond |
 |---|---|---|---|
 | **Spacing Habits** | red: you mostly attack or grab | amber: mixed | you mostly move |
-| **Reaction Time** | red: too close to react to | amber: only your quickest reaction is in time | time to react |
+| **Reaction Time** | red: too close to react to | amber: only a quick reaction is in time | time to react |
 
 - **Spacing Habits** also says what you usually do at that distance, and how you usually respond. It describes your habits
   in neutral, not what is right.
-- **Reaction or Read?** has no ring. After an opponent's attack threatens you, it shows how many frames you took to attack,
-  grab, shield, jump or dodge, and whether the attack would have hit where you stood. A threat is a hitbox that comes within
-  10 units, so the label waits until the hitbox is out. Sooner than your quickest reaction, it was a read or already decided. Later, it could be a
-  reaction. It says nothing if you were already attacking, got hit first or only moved about. Projectiles are left out.
 - **Play Style** has no ring. It labels each attack in neutral, and shows this game's mix with a white tick at the usual
-  share. *Walling*: from range, holding ground or backing off. *Running in*: moving towards them. *Up close*: already near.
-  *Whiff punish*: their attack missed first. *Bait and punish*: the same, after backing off. It reads movement, not intent.
+  share. *Walling*: from range, holding ground or backing off. *Running In*: moving towards them. *Up Close*: already near.
+  *Whiff Punish*: their attack missed first. *Bait and Punish*: the same, after backing off. It reads movement, not intent.
   Grabs, shines and projectiles are left out.
 - **Reaction Time** follows what the opponent could do right now, so it changes while you stand still. Fox's laser is left
-  out, because it does not stun. **Try Other Reaction Times** replaces your measured ones until you untick it.
+  out, because it does not stun. It uses the same reaction times for everyone: 15 frames for a quick one and 20 for a typical
+  one. You can change both.
 
 To show someone else, run the Analyzer with their connect code and pick them under **Player**. Set a port under
 **Second Player** for two bubbles at once.
@@ -76,9 +73,9 @@ runs out. The small stick shows the DI they used. *DI 100%* bent the launch as f
 
 ## Stun and combos
 
-- **Frames of stun left:** how long until they can act. With the next setting on too, the number takes the
+- **Frames of Stun Left:** how long until they can act. With the next setting on too, the number takes the
   colour of its answer: green for true, amber for depends on DI, grey for not true.
-- **Can a follow-up hit in time?** Compares the nearest opponent's reach with where the victim is going.
+- **Can a Follow-Up Hit in Time?** Compares the nearest opponent's reach with where the victim is going.
 
   | It says | Meaning |
   |---|---|
@@ -88,11 +85,11 @@ runs out. The small stick shows the DI they used. *DI 100%* bent the launch as f
   | out of reach | nothing gets there, or not within 10 frames of the stun ending |
   | no gap | the same, on shield |
 
-- **Leave true combos on screen:** keeps the path, moves and DI of a real combo where it happened on the stage, for 1 second or as
+- **Leave True Combos on Screen:** keeps the path, moves and DI of a real combo where it happened on the stage, for 1 second or as
   long as you set. *Until Next* keeps it until the next combo.
 
 "True" means possible with perfect play. SDI, platforms and walls are not predicted. Only moves ticked under
-**Moves Counted** are considered: untick **Neutral special** to ignore Fox's laser.
+**Moves Counted** are considered: untick **Neutral Special** to ignore Fox's laser.
 
 ## Hitbox data
 
@@ -100,7 +97,7 @@ Most hitboxes come from recorded data. A few are missing or estimated, and the o
 first time it sees the whole move. **Hitbox Data** in the settings lists what is left: use each move once in training
 mode, without cancelling it. Jigglypuff's, Luigi's and Roy's dash attacks and Roy's down air are estimates until then.
 
-**Check moves against the game** compares every move used with the game's own hitboxes, and writes the result to
+**Check Moves Against the Game** compares every move used with the game's own hitboxes, and writes the result to
 `.bubble-theory\hitbox-check.txt` in your user folder.
 
 <details>

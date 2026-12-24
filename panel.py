@@ -6,11 +6,11 @@ import common
 import moves
 import reach
 
-LABELS = {"dash": "Dash", "wavedash": "Wavedash", "shorthop": "Short hop",
-          "fullhop": "Full hop", "shieldstun": "Shieldstun", "doublejump": "Double jump",
-          "fastfall": "Fast fall", "platformdrop": "Platform drop", "ledge": "Ledge options",
-          "specials": "Specials", "landinglag": "Landing lag", "shield": "Shield",
-          "float": "Peach float"}
+LABELS = {"dash": "Dash", "wavedash": "Wavedash", "shorthop": "Short Hop",
+          "fullhop": "Full Hop", "shieldstun": "Shieldstun", "doublejump": "Double Jump",
+          "fastfall": "Fast Fall", "platformdrop": "Platform Drop", "ledge": "Ledge Options",
+          "specials": "Specials", "landinglag": "Landing Lag", "shield": "Shield",
+          "float": "Peach Float"}
 
 
 def make_panel(args, on_close):
@@ -22,7 +22,7 @@ def make_panel(args, on_close):
             event.accept()
 
     panel = Panel(None, QtCore.Qt.WindowStaysOnTopHint)
-    panel.setWindowTitle(f"Bubble Theory v{common.VERSION} settings")
+    panel.setWindowTitle(f"Bubble Theory v{common.VERSION} Settings")
     content = QtWidgets.QWidget()
     column = QtWidgets.QVBoxLayout(content)
     column.setSpacing(10)
@@ -109,47 +109,21 @@ def make_panel(args, on_close):
 
     # -- player bubble ---------------------------------------------------------
     ring = group("Player Bubble", "bubble_group")
-    choice("Shows", "bubble", (("Spacing Habits", "habits"), ("Reaction or Read?", "answers"),
-                               ("Play Style", "style"),
-                               ("Reaction Time", "time")), ring)
-    known = bubble.players()
-    names = [("Me" if k == bubble.ME else k, k) for k in known]
+    choice("Shows", "bubble", (("Spacing Habits", "habits"), ("Play Style", "style"), ("Reaction Time", "time")), ring)
+    number("Quick Reaction (Frames)", "react_first", 1, 60, form=ring)       # the same for both players
+    number("Typical Reaction (Frames)", "react", 1, 60, form=ring)
+    names = [("Me" if k == bubble.ME else k, k) for k in bubble.players()]
     first = group("First Player", "first_group", ring)
     number("Port", "me", 1, 4, form=first)
     choice("Player", "player", names, first)
-    mine = QtWidgets.QLabel()                      # what was measured, so it is clear whose numbers these are
-    mine.setObjectName("times1")
-    first.addRow("Reactions", mine)
-    other = QtWidgets.QCheckBox("Try Other Reaction Times")
-    other.setObjectName("other_times")
-    other.setChecked((args.react_first, args.react) != bubble.reactions(known[args.player]))
-    first.addRow(other)
-    number("Typical reaction (frames)", "react", 1, 60, form=first)
-    number("Quickest reactions (frames)", "react_first", 1, 60, form=first)
     second = group("Second Player", "second_group", ring)
     number("Port", "second", 0, 4, form=second)
     content.findChild(QtWidgets.QSpinBox, "second").setSpecialValueText("Off")
     choice("Player", "player2", names, second)
-    times = QtWidgets.QLabel()                     # the second player's are only shown
-    times.setObjectName("times2")
-    second.addRow("Reactions", times)
-
-    def use_times():
-        """Each player brings their own reaction times."""
-        quick, typical = bubble.reactions(known[args.player])
-        for name, value in (("react", typical), ("react_first", quick)):
-            content.findChild(QtWidgets.QSpinBox, name).setValue(value)
-
-    def follow_player(_):
-        other.setChecked(False)
-        use_times()
-
-    content.findChild(QtWidgets.QComboBox, "player").currentIndexChanged.connect(follow_player)
-    other.toggled.connect(lambda on: None if on else use_times())      # back to what was measured
 
     # -- heatmap ---------------------------------------------------------------
     heat = group("Heatmap", "heatmap_group")
-    number("Frames ahead", "window", 1, 60, form=heat)
+    number("Frames Ahead", "window", 1, 60, form=heat)
 
     def port_ticks(name, prefix, form):
         """One tick box per port, kept in a setting that lists the ticked ones."""
@@ -184,15 +158,15 @@ def make_panel(args, on_close):
     attacks.setCurrentIndex(attacks.findData(args.attacks))
     attacks.currentIndexChanged.connect(
         lambda _: setattr(args, "attacks", attacks.currentData()))
-    grabs = QtWidgets.QCheckBox("Grabs in purple")
+    grabs = QtWidgets.QCheckBox("Grabs in Purple")
     grabs.setObjectName("grab_colour")
     grabs.setChecked(args.grab_colour)
     grabs.toggled.connect(lambda v: setattr(args, "grab_colour", v))
     heat.addRow(grabs)
     detail = section("Outline and Pixel Size", "detail", QtWidgets.QFormLayout, heat)
-    number("Outline width", "outline_width", 1, 12, form=detail)
-    number("Outline pixel size", "outline_cell", 0.1, 3.0, 0.05, form=detail)
-    number("Pixel size", "cell", 0.15, 3.0, 0.05, form=detail)
+    number("Outline Width", "outline_width", 1, 12, form=detail)
+    number("Outline Pixel Size", "outline_cell", 0.1, 3.0, 0.05, form=detail)
+    number("Pixel Size", "cell", 0.15, 3.0, 0.05, form=detail)
 
     # -- what counts as reach, for the heatmap and the reaction time bubble ------
     counted = group("Moves Counted", "counted_group")
@@ -201,17 +175,17 @@ def make_panel(args, on_close):
     # -- DI lines ----------------------------------------------------------------
     di_group = group("DI Lines", "di_group")
 
-    lines = QtWidgets.QCheckBox("Show in hitstun")
+    lines = QtWidgets.QCheckBox("Show in Hitstun")
     lines.setObjectName("di_lines")
     lines.setChecked(args.di_lines)
     lines.toggled.connect(lambda v: setattr(args, "di_lines", v))
     di_group.addRow(lines)
     port_ticks("di_ports", "di_port", di_group)
-    number("Mark every (frames)", "di_step", 0, 60, form=di_group)
+    number("Mark Every (Frames)", "di_step", 0, 60, form=di_group)
 
     # -- stun --------------------------------------------------------------------
     stunned = group("Stun and Combos", "stun_group")
-    for name, text in (("stun", "Frames of stun left"), ("combo", "Can a follow-up hit in time?")):
+    for name, text in (("stun", "Frames of Stun Left"), ("combo", "Can a Follow-Up Hit in Time?")):
         tick = QtWidgets.QCheckBox(text)
         tick.setObjectName(name)
         tick.setChecked(getattr(args, name))
@@ -222,19 +196,19 @@ def make_panel(args, on_close):
     note.setWordWrap(True)
     stunned.addRow(note)
 
-    tick = QtWidgets.QCheckBox("Leave true combos on screen")
+    tick = QtWidgets.QCheckBox("Leave True Combos on Screen")
     tick.setObjectName("trail")
     tick.setChecked(args.trail)
     tick.toggled.connect(lambda v: setattr(args, "trail", v))
     stunned.addRow(tick)
-    number("Keep for (seconds)", "trail_keep", 0.0, 600.0, 0.5, form=stunned)
+    number("Keep For (Seconds)", "trail_keep", 0.0, 600.0, 0.5, form=stunned)
     keep = content.findChild(QtWidgets.QDoubleSpinBox, "trail_keep")
     keep.setDecimals(1)
     keep.setSpecialValueText("Until Next")
     extras = []
     for name, text in (("trail_hitboxes", "Show Successful Hitboxes"),
-                       ("trail_alone", "Hide the heatmap while a combo is shown"),
-                       ("trail_no_di", "Show trajectory for No DI")):
+                       ("trail_alone", "Hide the Heatmap While a Combo Is Shown"),
+                       ("trail_no_di", "Show Trajectory for No DI")):
         tick = QtWidgets.QCheckBox(text)
         tick.setObjectName(name)
         tick.setChecked(getattr(args, name))
@@ -245,13 +219,13 @@ def make_panel(args, on_close):
     # -- picture -----------------------------------------------------------------
     picture = group("Picture", "picture_group")
     number("Opacity", "alpha", 0, 255, 10, form=picture)
-    number("Delay (frames)", "delay", 0, 10, form=picture)
+    number("Delay (Frames)", "delay", 0, 10, form=picture)
     sizing = section("Window and Scaling", "sizing", QtWidgets.QFormLayout, picture)
-    auto = QtWidgets.QCheckBox("Detect picture shape")
+    auto = QtWidgets.QCheckBox("Detect Picture Shape")
     auto.setObjectName("auto_shape")
     auto.setChecked(args.auto_shape)
     sizing.addRow(auto)
-    number("Picture aspect", "picture_aspect", 1.0, 2.4, 0.001, form=sizing)
+    number("Picture Aspect", "picture_aspect", 1.0, 2.4, 0.001, form=sizing)
     aspect = panel.findChild(QtWidgets.QDoubleSpinBox, "picture_aspect")
     aspect.setDecimals(3)
     aspect.setValue(args.picture_aspect)
@@ -265,15 +239,15 @@ def make_panel(args, on_close):
     aspect.setEnabled(not args.auto_shape)
     auto.toggled.connect(toggle_auto)
 
-    choice("Overlay covers", "cover", (("Game", "game"), ("Dolphin Window", "window"), ("Screen", "screen")), sizing)
-    number("Window width (%)", "window_width", 25.0, 300.0, 0.5, form=sizing)
-    number("Window height (%)", "window_height", 25.0, 300.0, 0.5, form=sizing)
-    number("Window right (px)", "window_x", -4000, 4000, form=sizing)
-    number("Window down (px)", "window_y", -4000, 4000, form=sizing)
-    number("Drawing scale", "scale", 0.3, 3.0, 0.01, form=sizing)
-    number("Drawing stretch", "stretch", 0.3, 3.0, 0.01, form=sizing)
-    number("Drawing right (%)", "shift_x", -100.0, 100.0, 0.5, form=sizing)
-    number("Drawing down (%)", "shift_y", -100.0, 100.0, 0.5, form=sizing)
+    choice("Overlay Covers", "cover", (("Game", "game"), ("Dolphin Window", "window"), ("Screen", "screen")), sizing)
+    number("Window Width (%)", "window_width", 25.0, 300.0, 0.5, form=sizing)
+    number("Window Height (%)", "window_height", 25.0, 300.0, 0.5, form=sizing)
+    number("Window Right (px)", "window_x", -4000, 4000, form=sizing)
+    number("Window Down (px)", "window_y", -4000, 4000, form=sizing)
+    number("Drawing Scale", "scale", 0.3, 3.0, 0.01, form=sizing)
+    number("Drawing Stretch", "stretch", 0.3, 3.0, 0.01, form=sizing)
+    number("Drawing Right (%)", "shift_x", -100.0, 100.0, 0.5, form=sizing)
+    number("Drawing Down (%)", "shift_y", -100.0, 100.0, 0.5, form=sizing)
     reset = QtWidgets.QPushButton("Reset Alignment")
     reset.setObjectName("reset_alignment")
     reset.setToolTip("Follows the game picture by itself again")
@@ -287,7 +261,7 @@ def make_panel(args, on_close):
 
     reset.clicked.connect(lambda _=False: reset_alignment())
     sizing.addRow(reset)
-    frame = QtWidgets.QCheckBox("Show alignment frame")
+    frame = QtWidgets.QCheckBox("Show Alignment Frame")
     frame.setObjectName("show_frame")
     frame.setChecked(args.show_frame)
     frame.toggled.connect(lambda v: setattr(args, "show_frame", v))
@@ -353,7 +327,7 @@ def make_panel(args, on_close):
             panel.findChild(QtWidgets.QCheckBox, f"move_{key}").setChecked(on)
 
     both = QtWidgets.QHBoxLayout()
-    for label, on in (("All on", True), ("All off", False)):
+    for label, on in (("All On", True), ("All Off", False)):
         button = QtWidgets.QPushButton(label)
         button.setObjectName("all_on" if on else "all_off")
         button.clicked.connect(lambda _=False, value=on: set_all(value))
@@ -379,7 +353,7 @@ def make_panel(args, on_close):
     note2.setObjectName("hitbox_note")
     note2.setWordWrap(True)
     data_group.addRow(note2)
-    tick = QtWidgets.QCheckBox("Check moves against the game")
+    tick = QtWidgets.QCheckBox("Check Moves Against the Game")
     tick.setObjectName("check_hitboxes")
     tick.setToolTip("Writes hitbox-check.txt in the .bubble-theory folder in your user folder")
     tick.setChecked(args.check_hitboxes)
@@ -401,7 +375,6 @@ def make_panel(args, on_close):
     def show_relevant(*_):
         """Only settings that do something in the current mode."""
         bubbles, timed = args.display != "heatmap", args.bubble == "time"
-        timing = args.bubble in ("time", "answers")
         named = lambda kind, name: content.findChild(kind, name)
         named(QtWidgets.QGroupBox, "bubble_group").setVisible(bubbles)
         named(QtWidgets.QGroupBox, "heatmap_group").setVisible(args.display != "bubble")
@@ -410,19 +383,15 @@ def make_panel(args, on_close):
         for row in (keep, *extras):
             stunned.setRowVisible(row, args.trail)
         for name in ("react", "react_first"):
-            first.setRowVisible(named(QtWidgets.QSpinBox, name), timing and other.isChecked())
-        first.setRowVisible(mine, timing)
-        first.setRowVisible(other, timing)
-        mine.setText(bubble.measured(known[args.player]))
-        on = args.second not in (0, args.me)
-        second.setRowVisible(named(QtWidgets.QComboBox, "player2"), on)
-        second.setRowVisible(times, on and timing)
-        times.setText(bubble.measured(known[args.player2]))
+            ring.setRowVisible(named(QtWidgets.QSpinBox, name), timed)
+        # Reaction time is the same for everyone, so whose data to use does not matter there.
+        first.setRowVisible(named(QtWidgets.QComboBox, "player"), not timed)
+        second.setRowVisible(named(QtWidgets.QComboBox, "player2"), not timed and args.second not in (0, args.me))
         fit_height()
 
-    for name in ("display", "bubble", "player", "player2"):
+    for name in ("display", "bubble"):
         content.findChild(QtWidgets.QComboBox, name).currentIndexChanged.connect(show_relevant)
-    for name in ("combo", "trail", "other_times"):
+    for name in ("combo", "trail"):
         content.findChild(QtWidgets.QCheckBox, name).toggled.connect(show_relevant)
     for name in ("me", "second"):
         content.findChild(QtWidgets.QSpinBox, name).valueChanged.connect(show_relevant)

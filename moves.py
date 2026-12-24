@@ -142,17 +142,17 @@ def aerials(char):
 
 # What can be switched off: (category key, label, [(move key, label)]).
 CATEGORIES = [
-    ("ground", "Jab and tilts", [("jab", "Jab"), ("ftilt", "Forward tilt"),
-                                 ("utilt", "Up tilt"), ("dtilt", "Down tilt")]),
-    ("smashes", "Smashes", [("fsmash", "Forward smash"), ("usmash", "Up smash"),
-                            ("dsmash", "Down smash")]),
-    ("aerials", "Aerials", [("nair", "Neutral air"), ("fair", "Forward air"),
-                            ("bair", "Back air"), ("uair", "Up air"), ("dair", "Down air")]),
-    ("grabs", "Grabs", [("grab", "Standing grab"), ("dashgrab", "Dash grab")]),
-    ("specials", "Specials", [("neutralb", "Neutral special"), ("sideb", "Side special"),
-                              ("upb", "Up special"), ("downb", "Down special")]),
-    ("other", "Other attacks", [("dashattack", "Dash attack"), ("ledgeattack", "Ledge and get-up attack"),
-                                ("projectile", "Projectiles in flight")]),
+    ("ground", "Jab and Tilts", [("jab", "Jab"), ("ftilt", "Forward Tilt"),
+                                 ("utilt", "Up Tilt"), ("dtilt", "Down Tilt")]),
+    ("smashes", "Smashes", [("fsmash", "Forward Smash"), ("usmash", "Up Smash"),
+                            ("dsmash", "Down Smash")]),
+    ("aerials", "Aerials", [("nair", "Neutral Air"), ("fair", "Forward Air"),
+                            ("bair", "Back Air"), ("uair", "Up Air"), ("dair", "Down Air")]),
+    ("grabs", "Grabs", [("grab", "Standing Grab"), ("dashgrab", "Dash Grab")]),
+    ("specials", "Specials", [("neutralb", "Neutral Special"), ("sideb", "Side Special"),
+                              ("upb", "Up Special"), ("downb", "Down Special")]),
+    ("other", "Other Attacks", [("dashattack", "Dash Attack"), ("ledgeattack", "Ledge and Get-Up Attack"),
+                                ("projectile", "Projectiles in Flight")]),
 ]
 CATEGORY_KEYS = tuple(c[0] for c in CATEGORIES)
 MOVE_KEYS = tuple(key for c in CATEGORIES for key, _ in c[2])

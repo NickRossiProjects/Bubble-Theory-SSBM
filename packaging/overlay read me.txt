@@ -7,7 +7,7 @@ It draws nothing online.
 The first time, Windows may say it "protected your PC", because the program is not signed. If you downloaded it
 from the project's own GitHub page, choose More info, then Run anyway.
 
-Your reaction times and spacing habits come from the Bubble Theory SLP Analyzer. Its results are found by
+Your spacing habits and play style come from the Bubble Theory SLP Analyzer. Its results are found by
 themselves. To bring results from another computer, put its "ranges.json" file and "players" folder beside the
 program.
 

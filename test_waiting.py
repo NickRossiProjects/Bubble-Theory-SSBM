@@ -76,7 +76,7 @@ def test_stays_open_between_games(monkeypatch):
     def connect():
         game = fake()
         games.append(game)
-        settings = lambda: next(w for w in app.topLevelWidgets() if "settings" in w.windowTitle() and w not in before)
+        settings = lambda: next(w for w in app.topLevelWidgets() if "Settings" in w.windowTitle() and w not in before)
         box = lambda: settings().findChild(QtWidgets.QSpinBox, "window")
         if len(games) < 3:
             def leave():

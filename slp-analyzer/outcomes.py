@@ -1,4 +1,4 @@
-"""Where your attacks work, and how soon you answer theirs.
+"""Where your attacks work, and how you bring them.
 
 For every attack you start in neutral: did it hit, or did it miss or get shielded and leave you hit or
 grabbed? The difference between the two, by the distance at which the move starts, shows where attacking pays off.
@@ -7,13 +7,12 @@ from collections import defaultdict
 
 import numpy as np
 
-from events import ANSWERS, BAND, STEPS, STYLES
+from events import BAND, STEPS, STYLES
 
 PAYS = .10                     # hitting this much more often than being punished counts as paying off
-MIN_ATTACKS, MIN_NEAR, MIN_MOVE, MIN_ANSWERS, DRAWS, PRIOR = 300, 25, 25, 40, 300, 15
+MIN_ATTACKS, MIN_NEAR, MIN_MOVE, DRAWS, PRIOR = 300, 25, 25, 300, 15
 MID = (np.arange(STEPS) + .5) * BAND
 NEAR = np.exp(-((MID[:, None] - MID[None]) / 5) ** 2 / 2)     # neighbouring distances share evidence
-QUICKEST = 15                  # used until your own quickest reaction has been measured
 
 
 def counts(games):
@@ -68,23 +67,6 @@ def model(games):
                 rows.append((score, key, h / m, p / m, int(m)))
         best.append([list(r[1:]) for r in sorted(rows, reverse=True)[:3]])
     return {"rings": rings, "bands": bands, "moves": best, "total": total}
-
-
-def answers(games, quickest=None):
-    """How often you answer their attack too soon for it to be a reaction, by what you do, and how attacks go."""
-    rows = np.array([a for g in games for a in g["answers"]], float).reshape(-1, 4)
-    if len(rows) < MIN_ANSWERS:
-        return None
-    limit = round(quickest or QUICKEST)
-    soon, striking = rows[:, 0] < limit, rows[:, 2] < 2                       # attacks and grabs
-    won = lambda part: round(float(rows[part, 1].mean()), 3) if part.sum() >= MIN_ANSWERS / 2 else None
-    kinds = {}
-    for k, kind in enumerate(ANSWERS):
-        mine = rows[:, 2] == k
-        if mine.sum() >= MIN_ANSWERS / 2:
-            kinds[kind] = [int(mine.sum()), round(float(soon[mine].mean()), 3)]
-    return {"n": len(rows), "limit": limit, "threats": round(float(rows[:, 3].mean()), 3), "early": round(float(soon.mean()), 3), "kinds": kinds,
-            "early_won": won(soon & striking), "late_won": won(~soon & striking)}
 
 
 def play_style(games):

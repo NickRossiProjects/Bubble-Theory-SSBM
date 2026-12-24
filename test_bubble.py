@@ -5,9 +5,7 @@ import melee
 import numpy as np
 import pytest
 
-import answers
 import bubble
-import memory
 import overlay
 import reach
 from test_overlay import fake, player
@@ -76,15 +74,9 @@ def test_easing_does_not_depend_on_refresh_rate():
 
 def test_loading(tmp_path):
     f = tmp_path / "ranges.json"
-    times = lambda: bubble.reactions(bubble.players([f])["me"])
-    assert times() == (15, 20)
-    for text in ("{broken", '{"react": null, "react_first": null}', "[]"):
+    for text in ("{broken", '{"habits": null}', "[]"):
         f.write_text(text)
-        assert times() == (15, 20) and bubble.habits_in(bubble.players([f])["me"]) == {}
-    f.write_text(json.dumps({"react": 18.4, "react_first": 13.6}))
-    assert times() == (14, 18)
-    f.write_text(json.dumps({"react": 22.0, "react_first": None}))
-    assert times() == (17, 22)
+        assert bubble.habits_in(bubble.players([f])["me"]) == {}
 
 
 def test_other_players(tmp_path, monkeypatch):
@@ -96,7 +88,7 @@ def test_other_players(tmp_path, monkeypatch):
     monkeypatch.setattr(bubble.players, "__defaults__", ((mine,),))
     assert list(bubble.players()) == ["me", "ABCD#123"]
     args = overlay.parse(["--player", "ABCD#123"])
-    assert (args.react_first, args.react) == (18, 24)
+    assert (args.react_first, args.react) == (15, 20)            # the same for everyone, whatever was measured
     s = overlay.Source(fake(0x02, ((1, FOX, 0.0), (2, FALCO, 28.0)), 178), overlay.parse(
         ["--display", "bubble", "--delay", "0", "--player", "ABCD#123", "--me", "2"]))
     s.one.were = {(1, 0): 14}
@@ -116,7 +108,7 @@ def test_other_players(tmp_path, monkeypatch):
     args = overlay.parse([])
     box = panel.make_panel(args, lambda: None)
     box.findChild(QtWidgets.QComboBox, "player").setCurrentIndex(1)
-    assert (args.player, args.react, args.react_first) == ("ABCD#123", 24, 18) and app
+    assert (args.player, args.react, args.react_first) == ("ABCD#123", 20, 15) and app
 
 
 def test_background_mode():
@@ -316,138 +308,25 @@ def test_panel_shows_only_what_matters(monkeypatch):
     seen = lambda name: box.findChild(QtWidgets.QWidget, name).isVisible()
     pick = lambda name, k: box.findChild(QtWidgets.QComboBox, name).setCurrentIndex(k)
     assert seen("bubble_group") and not any(map(seen, ("heatmap_group", "counted_group", "react", "player2")))
-    pick("bubble", 1)                                            # reaction or read
-    assert seen("times1") and not seen("react") and not seen("counted_group")
-    pick("bubble", 3)                                            # reaction time
+    pick("bubble", 1)                                            # play style
     box.findChild(QtWidgets.QSpinBox, "second").setValue(2)
-    assert all(map(seen, ("counted_group", "times1", "other_times", "player2", "times2"))) and not seen("react")
+    assert seen("player") and seen("player2") and not seen("react") and not seen("counted_group")
+    pick("bubble", 2)                                            # reaction time: nobody's own data
+    assert all(map(seen, ("counted_group", "react", "react_first", "second"))) and not seen("player") and not seen("player2")
     pick("display", 0)                                           # heatmap
     assert seen("heatmap_group") and seen("counted_group") and not seen("bubble_group")
     pick("display", 2)
     assert seen("heatmap_group") and seen("bubble_group") and app
 
 
-def test_move_names():
-    assert bubble.move_name(FALCO, "downb") == "shine" and bubble.move_name(melee.Character.JIGGLYPUFF, "downb") == "Rest"
-    assert bubble.move_name(FOX, "nair") == "neutral air"
-
-
-def story(steps, gap=16.0, start=100, facing=False):
-    """Play (frames, my action, their action) steps, then let everything finish; what the tracker recorded."""
-    a, now, was = answers.Answers(), start, [None, None]
-    frame = [0, 0]
-    for length, *acts in [*steps, (30, None, None)]:
-        for _ in range(length):
-            now += 1
-            for i, act in enumerate(acts):
-                act = was[i] if act is None else act
-                frame[i] = frame[i] + 1 if act == was[i] else 1
-                was[i] = act
-            me, foe = (player(c, act, x=x, action_frame=f, ground=not 65 <= act <= 69, facing=face)
-                       for c, act, x, f, face in ((FOX, was[0], 0.0, frame[0], True), (FALCO, was[1], gap, frame[1], facing)))
-            a.update(now / 60, now, me, {(2, 0): foe})
-    return a
-
-
-def test_answers_are_timed():
-    stand, tilt, squat, nair = 14, 57, 24, 65
-    read = story([(20, stand, stand), (4, stand, tilt), (10, tilt, tilt)])
-    assert list(read.recent) == [4] and (read.last[2].move, read.last[2].did) == ("dtilt", "attack")
-    assert read.shown(read.last[0] + 1) and not read.shown(9999)
-    assert list(story([(20, stand, stand), (18, stand, tilt), (10, tilt, tilt)]).recent) == [18]
-    # an aerial counts from the jump, because that is when it was decided
-    assert list(story([(20, stand, stand), (16, stand, tilt), (3, squat, tilt), (5, nair, tilt)]).recent) == [16]
-    assert read.early(15) == (1, 1) and read.early(3) == (0, 1)
-
-
-def test_every_kind_of_answer_counts():
-    for act, did in ((179, "shield"), (24, "jump"), (212, "grab"), (235, "dodge")):
-        a = story([(20, 14, 14), (6, 14, 57), (3, act, 57)])
-        assert list(a.recent) == [6] and a.last[2].did == did
-    into = story([(20, 14, 14), (6, 14, 57), (3, 24, 57), (3, 65, 57)])
-    assert list(into.recent) == [6] and into.last[2].did == "attack"      # one answer, not a jump and an attack
-    # they attack while I am already in the air: the aerial counts from its own start
-    assert list(story([(20, 14, 14), (3, 24, 14), (4, 25, 14), (5, 25, 57), (5, 65, 57)]).recent) == [5]
-
-
-def test_only_attacks_that_threaten_count():
-    steps = [(20, 14, 14), (4, 14, 57), (9, 57, 57)]
-    hit, near, far, away = (story(steps, **kw) for kw in ({"gap": 14}, {"gap": 28}, {"gap": 45}, {"gap": 28, "facing": True}))
-    assert hit.last[2].verdict() is True and list(hit.recent) == [4]
-    assert near.last[2].verdict() is False and 0 < near.last[2].gap <= 10
-    assert not far.recent and not away.recent                                 # out of reach, and facing the other way
-
-
-def test_an_attack_i_stopped_still_threatened():
-    """Hit out of it before the hitbox came out: the rest of the move counts from there."""
-    a = story([(20, 14, 14), (2, 14, 57), (2, 57, 57), (20, 57, 76)], gap=14)
-    assert list(a.recent) == [2] and a.last[2].verdict() is True
-    assert not story([(20, 14, 14), (2, 14, 57), (2, 57, 57), (20, 57, 14)], gap=14).recent       # gone, nothing came of it
-
-
-def test_the_label_waits_for_the_hitbox():
-    a = answers.Answers()
-    said = []
-    for f in range(1, 40):
-        me = player(FOX, 179 if f >= 14 else 14, action_frame=max(f - 13, 1))
-        foe = player(FALCO, 57 if f >= 11 else 14, x=14.0, action_frame=max(f - 10, 1), facing=False)
-        said.append(a.update(f / 60, 200 + f, me, {(2, 0): foe}))
-    first = answers.reach.move_arrays(FALCO, 57)
-    out = int(first[0][first[6].any(1)][0])                                    # the frame their hitbox comes out
-    assert said.count(True) == 1 and said.index(True) + 1 == 10 + out and list(a.recent) == [3]
-
-
-def test_what_is_not_an_answer():
-    stand, tilt, hurt, dash, laser = 14, 57, 76, 20, 341
-    calm = (20, stand, stand)
-    assert story([calm, (4, stand, tilt), (9, tilt, tilt)]).recent
-    assert not story([calm, (4, stand, tilt), (3, hurt, tilt), (9, tilt, tilt)]).recent         # I was hit first
-    assert not story([calm, (3, tilt, stand), (9, tilt, tilt), (5, stand, tilt)]).recent         # I was already attacking
-    assert not story([calm, (20, stand, tilt), (40, dash, stand), (9, tilt, stand)]).recent      # only moved about, then far too late
-    assert not story([calm, (4, stand, laser), (9, tilt, laser)]).recent                        # a projectile
-
-
-def test_landing_from_an_aerial_is_not_a_second_attack():
-    a = story([(20, 14, 14), (12, 14, 65), (6, 14, 70), (10, 57, 70)], gap=8)
-    assert list(a.recent) == [18]                      # from the neutral air itself
-
-
-def test_moving_around_a_replay_does_not_make_an_answer():
-    a = answers.Answers()
-    for f in range(1, 12):
-        a.update(f / 60, f, player(FOX), {(2, 0): player(FALCO, 57 if f > 2 else 14, x=14.0, action_frame=max(f - 2, 1), facing=False)})
-    a.update(5, 5000, player(FOX, 57), {(2, 0): player(FALCO, 57, x=14.0, action_frame=12, facing=False)})
-    assert not a.recent and not a.attacks
-
-
-def test_missed_readings_do_not_change_the_count():
-    """The attack is first seen on its third frame, and mine on its second. Hitboxes between readings still count."""
-    a, foe = answers.Answers(), lambda act, f: {(2, 0): player(FALCO, act, x=14.0, action_frame=f, facing=False)}
-    a.update(1, 100, player(FOX), foe(14, 1))
-    a.update(1, 103, player(FOX), foe(57, 3))                                   # began on 101
-    a.update(1, 112, player(FOX, 57, action_frame=2), foe(57, 12))
-    assert list(a.recent) == [10]
-
-
-def test_answers_on_screen(monkeypatch):
-    s = source(20, "--bubble", "answers")
+def test_reaction_time_is_the_same_for_everyone():
+    """Measured times are not representative of a player, so two bubbles look the same distance ahead."""
+    s = source(30, "--second", "2")
+    for one, saved in ((s.one, 12), (s.two, 28)):
+        one.data = {"react": saved, "react_first": saved - 5}
     s.next()
-    assert s.one.kind == "answers" and s.one.bubble is None and "Waiting" in s.one.notes[0]
-    s.one.usual = {"n": 498, "early": .64}                           # saved by 1.11, which counted less
-    s.next()
-    assert not any("usual" in n for n in s.one.notes)
-    s.one.usual = {"n": 3300, "early": .59, "threats": .54}
-    tick = iter(range(100, 200))
-    monkeypatch.setattr(memory.Melee, "frames", lambda self: next(tick))
-    for mine, theirs, frame in [(14, 14, 1)] * 3 + [(14, 57, f) for f in range(1, 6)] + [(57, 57, f) for f in range(6, 15)]:
-        me, foe = player(FOX, mine, action_frame=max(frame - 5, 1)), player(FALCO, theirs, x=14.0, action_frame=frame, facing=False)
-        monkeypatch.setattr(s.game, "player", lambda port, follower=False, me=me, foe=foe: None if follower else
-                            {1: me, 2: foe}.get(port), raising=False)
-        s.next()
-    assert s.one.flash == (5, False, "attack", True) and s.one.me is me
-    assert s.one.notes == ["Attacked 5f after their down tilt: too soon to be a reaction. It would have hit",
-                           "Last 1: 1 too soon to be a reaction, 0 could be",
-                           "Your usual: 59% too soon to be a reaction"]
+    assert s.one.spans() == s.two.spans() == (15, 20) == (bubble.QUICK, bubble.TYPICAL)
+    assert overlay.parse(["--react", "10"]).react_first == 10
 
 
 def test_foxs_laser_is_nothing_to_react_to():
@@ -457,24 +336,3 @@ def test_foxs_laser_is_nothing_to_react_to():
     s.next()
     along = [0, len(bubble.RAYS) // 2]                                # along the ground, both ways
     assert s.one.threats[2, 0][1][along].max() < 62 < 68 < threat(player(FOX), 20)[along].max()
-
-
-def test_the_panel_says_whose_reaction_times_these_are(monkeypatch):
-    from PySide6 import QtWidgets
-    import panel
-    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    monkeypatch.setattr(bubble, "players", lambda *a: {"me": {"react": 18.4, "react_first": 13.6, "games": 140}, "ABCD#123": {}})
-    args = overlay.parse(["--display", "bubble", "--bubble", "time"])
-    box = panel.make_panel(args, lambda: None)
-    box.show()
-    find = lambda kind, name: box.findChild(kind, name)
-    said, tick, react = find(QtWidgets.QLabel, "times1"), find(QtWidgets.QCheckBox, "other_times"), find(QtWidgets.QSpinBox, "react")
-    assert said.text() == "14f quickest, 18f typical\nMeasured from 140 games." and not tick.isChecked()
-    assert not react.isVisible()
-    tick.setChecked(True)
-    react.setValue(30)
-    assert react.isVisible() and args.react == 30
-    tick.setChecked(False)
-    assert not react.isVisible() and (args.react_first, args.react) == (14, 18)       # back to what was measured
-    find(QtWidgets.QComboBox, "player").setCurrentIndex(1)
-    assert "Estimates" in said.text() and (args.react_first, args.react) == (15, 20) and app
