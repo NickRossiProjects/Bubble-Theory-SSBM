@@ -163,10 +163,7 @@ def make_panel(args, on_close):
     grabs.setChecked(args.grab_colour)
     grabs.toggled.connect(lambda v: setattr(args, "grab_colour", v))
     heat.addRow(grabs)
-    detail = section("Outline and Pixel Size", "detail", QtWidgets.QFormLayout, heat)
-    number("Outline Width", "outline_width", 1, 12, form=detail)
-    number("Outline Pixel Size", "outline_cell", 0.1, 3.0, 0.05, form=detail)
-    number("Pixel Size", "cell", 0.15, 3.0, 0.05, form=detail)
+
 
     # -- what counts as reach, for the heatmap and the reaction time bubble ------
     counted = group("Moves Counted", "counted_group")
@@ -185,7 +182,7 @@ def make_panel(args, on_close):
 
     # -- stun --------------------------------------------------------------------
     stunned = group("Stun and Combos", "stun_group")
-    for name, text in (("stun", "Frames of Stun Left"), ("combo", "Can a Follow-Up Hit in Time?")):
+    for name, text in (("stun", "Frames of Stun Remaining"), ("combo", "Can a Follow-Up Hit in Time?")):
         tick = QtWidgets.QCheckBox(text)
         tick.setObjectName(name)
         tick.setChecked(getattr(args, name))
@@ -220,6 +217,10 @@ def make_panel(args, on_close):
     picture = group("Picture", "picture_group")
     number("Opacity", "alpha", 0, 255, 10, form=picture)
     number("Delay (Frames)", "delay", 0, 10, form=picture)
+    detail = section("Outline and Pixel Size", "detail", QtWidgets.QFormLayout, picture)
+    number("Outline Width", "outline_width", 1, 12, form=detail)
+    number("Outline Pixel Size", "outline_cell", 0.1, 3.0, 0.05, form=detail)
+    number("Pixel Size", "cell", 0.15, 3.0, 0.05, form=detail)
     sizing = section("Window and Scaling", "sizing", QtWidgets.QFormLayout, picture)
     auto = QtWidgets.QCheckBox("Detect Picture Shape")
     auto.setObjectName("auto_shape")
@@ -348,7 +349,9 @@ def make_panel(args, on_close):
         movement.addWidget(box)
 
     # -- hitbox data -------------------------------------------------------------
-    data_group = group("Hitbox Data", "data_group")
+    last = QtWidgets.QFormLayout()                 # rarely needed, so it is folded away at the end
+    column.addLayout(last)
+    data_group = section("Hitbox Data", "data_group", QtWidgets.QFormLayout, last)
     note2 = QtWidgets.QLabel()
     note2.setObjectName("hitbox_note")
     note2.setWordWrap(True)

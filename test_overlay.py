@@ -417,7 +417,7 @@ def test_panel_sections_fold():
     app.processEvents()
     closed = w.height()
     for name, inside in (("sizing", ("show_frame", "scale", "window_width", "auto_shape", "cover")),
-                         ("detail", ("outline_width", "outline_cell", "cell")),
+                         ("detail", ("outline_width", "outline_cell", "cell")), ("data_group", ("check_hitboxes", "hitbox_note")),
                          ("movement", ("dash", "shield", "float")),
                          ("movelist", ("move_aerials", "move_specials"))):
         body = w.findChild(QtWidgets.QWidget, name)
@@ -986,3 +986,15 @@ def test_every_setting_has_headline_capitals():
         texts += [combo_box.itemText(i) for i in range(combo_box.count()) if "#" not in combo_box.itemText(i)]
     texts = [t for t in texts if t and not t.endswith(".")]
     assert len(texts) > 90 and [t for t in texts if not headline(t)] == [] and app
+
+
+def test_where_the_sections_live():
+    from PySide6 import QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    box = panel.make_panel(overlay.parse(["--display", "bubble"]), lambda: None)
+    box.show()
+    head = lambda name: box.findChild(QtWidgets.QToolButton, f"{name}_head")
+    assert head("detail").parent().objectName() == head("sizing").parent().objectName() == "picture_group"
+    assert head("detail").isVisible() and not head("data_group").isChecked()
+    assert not box.findChild(QtWidgets.QCheckBox, "check_hitboxes").isVisible()
+    assert box.findChild(QtWidgets.QCheckBox, "stun").text() == "Frames of Stun Remaining" and app
