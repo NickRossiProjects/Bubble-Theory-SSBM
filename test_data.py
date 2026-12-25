@@ -111,11 +111,13 @@ def table(monkeypatch):
     monkeypatch.setattr(learn.hitdata, "ESTIMATED", {(C.LUIGI, 50)})
     reach.move_arrays.cache_clear()
     reach.chain_arrays.cache_clear()
+    reach.chain_hits.cache_clear()
     yield
     for c, v in saved.items():
         reach.FD.framedata[c] = v
     reach.move_arrays.cache_clear()
     reach.chain_arrays.cache_clear()
+    reach.chain_hits.cache_clear()
 
 
 @pytest.mark.parametrize("face", [True, False])

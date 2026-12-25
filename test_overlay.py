@@ -196,6 +196,24 @@ def test_strong_border_is_bright_inside_and_black_outside():
         assert (cropped[..., 3] > 0).sum() == (img[..., 3] > 0).sum()              # the dark edge is not cut off
 
 
+def test_soft_outline_only_blends_the_edge():
+    y, x = np.mgrid[:120, :120]
+    away = np.hypot(x - 60, y - 60)
+    grid = np.where(away <= 40, 3, reach.NEVER).astype(np.uint16)
+    for style in ("normal", "border"):
+        for port in (None, 2):
+            hard, soft = (common.heat_rgba(grid, 11, style, port, 110, "both", 2, soft=s)[::-1].astype(int) for s in (False, True))
+            far = (away < 35) | (away > 46)
+            assert (hard[far] == soft[far]).all()                        # the fill keeps its colour, and nothing spills out
+            ring = np.abs(away - 39.2) < .4
+            assert np.abs(hard[ring] - soft[ring]).mean() < 45           # the line keeps its colour and strength
+            opacity = lambda img: img[..., 3].sum()
+            assert abs(opacity(soft) - opacity(hard)) < .02 * opacity(hard)
+            steps = len(np.unique(soft[(away > 38) & (away < 45), 3]))
+            assert steps > 10 > len(np.unique(hard[(away > 38) & (away < 45), 3]))
+    assert [common.soft(w) for w in (7, 10, 11, 12, 13, 20)] == [False, False, True, True, False, False]
+
+
 def test_circles_drawn_together_look_like_circles_drawn_one_by_one():
     import cv2
     rng = np.random.default_rng(5)

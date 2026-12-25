@@ -129,6 +129,19 @@ def chain_arrays(char, chain):
     return out if out[6].any() else None
 
 
+def hits_of(data):
+    """The hitboxes of a move as one list each: frame, forward, up and radius."""
+    offset, lx, ly, hx, hy, r, hit = data
+    frame, box = np.nonzero(hit)
+    return offset[frame], lx[frame] + hx[frame, box], ly[frame] + hy[frame, box], r[frame, box]
+
+
+@lru_cache(maxsize=None)
+def chain_hits(char, chain):
+    data = chain_arrays(char, chain)
+    return None if data is None else hits_of(data)
+
+
 _spare = []          # cleared canvases kept for reuse: allocating them was most of the work
 ROUND_WINDOW = 12    # up to this many frames ahead every circle is drawn truly round
 
@@ -142,7 +155,7 @@ class Canvas:
         self.shape = (len(self.ys), len(self.xs))
         self.max_r = int(round(18 / cell))
         self.round = window <= ROUND_WINDOW
-        self.used, self.touched, self.times = set(), [], []
+        self.used, self.touched, self.waiting = set(), [], []
         self.box = [self.shape[0], 0, self.shape[1], 0]      # rows and columns painted
         self.layers = None
         if self.round:
@@ -156,23 +169,28 @@ class Canvas:
             self.layers = np.full(size, NEVER, np.uint16)
 
     def add(self, x, y, r, t):
+        if self.round:                      # put in place all together, in grid()
+            self.waiting.append((x, y, r, t))
+            return
+        flat, px, py, pr, t = self.place(x, y, r, t)
+        if not flat.size:
+            return
+        self.touched.append(flat)
+        np.minimum.at(self.layers, flat, t)
+        box = self.box
+        self.box = [min(box[0], int(py.min())), max(box[1], int(py.max()) + 1),
+                    min(box[2], int(px.min())), max(box[3], int(px.max()) + 1)]
+        self.used.update(np.flatnonzero(np.bincount(pr, minlength=1)).tolist())
+
+    def place(self, x, y, r, t):
+        """Pixels for hitboxes in game units: (position in the layers, column, row, radius, frame), inside the canvas."""
         px = np.rint((x - X_MIN) / self.cell).astype(np.int64)
         py = np.rint((y - Y_MIN) / self.cell).astype(np.int64)
         pr = np.clip(np.rint(r / self.cell).astype(np.int64), 1, self.max_r)
         h, w = self.shape
         ok = (px >= 0) & (px < w) & (py >= 0) & (py < h)
-        flat = (pr[ok] * h + py[ok]) * w + px[ok]
-        if not flat.size:
-            return
-        self.touched.append(flat)
-        if self.round:
-            self.times.append(t[ok].astype(np.uint16))
-            return
-        np.minimum.at(self.layers, flat, t[ok].astype(np.uint16))
-        px, py, box = px[ok], py[ok], self.box
-        self.box = [min(box[0], int(py.min())), max(box[1], int(py.max()) + 1),
-                    min(box[2], int(px.min())), max(box[3], int(px.max()) + 1)]
-        self.used.update(np.flatnonzero(np.bincount(pr[ok], minlength=1)).tolist())
+        px, py, pr = px[ok], py[ok], pr[ok]
+        return (pr * h + py) * w + px, px, py, pr, t[ok].astype(np.uint16)
 
     def grid(self):
         """Grow each centre to its radius, largest first, a pixel at a time.
@@ -181,7 +199,7 @@ class Canvas:
         """
         full = np.full(self.shape, NEVER, np.uint16)
         if self.round:
-            if self.touched:
+            if self.waiting:
                 self._circles(full)
             return full
         top = max(self.used, default=0)
@@ -212,7 +230,9 @@ class Canvas:
         All the discs of one size and frame go in one call. A call each was the slowest part, and
         with two characters worked out side by side the calls kept interrupting one another.
         """
-        flat, t = np.concatenate(self.touched), np.concatenate(self.times)
+        flat, *_, t = self.place(*(np.concatenate(v) for v in zip(*self.waiting)))
+        if not flat.size:
+            return
         order = np.lexsort((t, flat))                       # each disc once, at its earliest
         flat, t = flat[order], t[order]
         first = np.ones(len(flat), bool)
@@ -738,16 +758,20 @@ class Planner:
 
     def paint_fixed(self, data, starts, canvas=None):
         """Attacks whose movement comes from the animation. starts: [(t, x, y, face)]."""
-        offset, lx, ly, hx, hy, r, hit = data
-        if not starts:
-            return
-        t0, x0, y0, face = (np.array(v, float) for v in zip(*starts))
-        frame, box = np.nonzero(hit)
-        t = t0[:, None] + offset[frame]
+        if starts:
+            self.paint_hits(hits_of(data), self.columns(starts), canvas or self.canvas)
+
+    @staticmethod
+    def columns(starts):
+        return [np.array(v, float)[:, None] for v in zip(*starts)]
+
+    def paint_hits(self, hits, starts, canvas):
+        offset, forward, up, r = hits
+        t0, x0, y0, face = starts
+        t = t0 + offset
         ok = t <= self.window
-        x = x0[:, None] + face[:, None] * (lx[frame] + hx[frame, box])
-        y = y0[:, None] + ly[frame] + hy[frame, box]
-        (canvas or self.canvas).add(x[ok], y[ok], np.broadcast_to(r[frame, box], t.shape)[ok], t[ok])
+        if ok.any():
+            canvas.add((x0 + face * forward)[ok], (y0 + up)[ok], np.broadcast_to(r, t.shape)[ok], t[ok])
 
     def paint_aerial(self, data, starts, paths):
         """Aerials keep the path's momentum and stop on landing."""
@@ -788,10 +812,13 @@ class Planner:
             "shield": moves.OUT_OF_SHIELD + specials.get("up", []),
         }
         for kind, table in self.ground.items():
+            if not table:
+                continue
+            starts = self.columns(table.values())
             for chain in kinds[kind]:
-                data = chain_arrays(char, tuple(chain)) if self.allows(chain) else None
-                if data is not None:
-                    self.paint_fixed(data, list(table.values()), self.target(chain))
+                hits = chain_hits(char, tuple(chain)) if self.allows(chain) else None
+                if hits is not None:
+                    self.paint_hits(hits, starts, self.target(chain))
         if not self.paths:
             return
         paths = np.array(self.paths)
@@ -802,12 +829,12 @@ class Planner:
                 data = chain_arrays(char, (action_id,)) if self.allows((action_id,)) else None
                 if data is not None:
                     self.paint_aerial(data, starts, paths)
-            if kind == "air":
-                fixed = [(t, *paths[i][t], f) for t, i, f, _ in starts]
+            if kind == "air" and starts:
+                fixed = self.columns([(t, *paths[i][t], f) for t, i, f, _ in starts])
                 for chain in specials.get("air", []):
-                    data = chain_arrays(char, tuple(chain)) if self.allows(chain) else None
-                    if data is not None:
-                        self.paint_fixed(data, fixed, self.target(chain))
+                    hits = chain_hits(char, tuple(chain)) if self.allows(chain) else None
+                    if hits is not None:
+                        self.paint_hits(hits, fixed, self.target(chain))
 
 
 def spent_until(data, spent):

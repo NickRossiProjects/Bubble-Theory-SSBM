@@ -2,6 +2,7 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.51** Outlines are smooth at 11 and 12 frames ahead too, without making it slower.
 - **v33.50** Less jitter: what is drawn follows the game's own frame count instead of the clock, and each heatmap is worked
   out ahead and shown together with the frame it belongs to. The delay itself is the same as before.
 - **v33.49** Circles have the shape they had before v33.48 again, without the flat sides, at the same speed.

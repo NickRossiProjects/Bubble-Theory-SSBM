@@ -94,6 +94,7 @@ class Learner:
         reach.FD.framedata[char][melee.Action(action)] = new
         reach.move_arrays.cache_clear()
         reach.chain_arrays.cache_clear()
+        reach.chain_hits.cache_clear()
         self.known.setdefault(char, {})[action] = frames
 
     def save(self):

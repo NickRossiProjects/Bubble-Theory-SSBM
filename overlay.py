@@ -613,7 +613,8 @@ class Source:
                 grid, grabs = common.select(grid, grabs, attacks, purple)
                 image, *place = common.heat_rgba(grid, window, contrast,
                                                  port[0] if several else None, alpha,
-                                                 show, width, grabs, detail, crop_only=True)
+                                                 show, width, grabs, detail, crop_only=True,
+                                                 soft=common.soft(window))
                 cached = self.cache[port] = (key, image, place)
             return port, cached[1], p, cached[2]
 
@@ -630,7 +631,7 @@ class Source:
         if not self.overlap or self.overlap[0] != key:
             whole = [grid if grabs is None else np.minimum(grid, grabs) for _, _, grid, grabs in held]
             reaches = [(port[0], p.position.x, p.position.y, g) for (port, p, *_), g in zip(held, whole)]
-            look = dict(alpha=alpha, show=show, width=width, detail=detail, crop_only=True)
+            look = dict(alpha=alpha, show=show, width=width, detail=detail, crop_only=True, soft=common.soft(window))
             if region == "overlap":                               # one picture, drawn from the first one's position
                 pictures = {held[0][0]: common.heat_rgba(common.overlap(reaches, cell), window, contrast, None, **look)}
             else:

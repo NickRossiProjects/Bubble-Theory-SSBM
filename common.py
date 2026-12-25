@@ -6,7 +6,7 @@ import bubble
 import moves
 import reach
 
-VERSION = "33.50"                     # see CHANGELOG.md
+VERSION = "33.51"                     # see CHANGELOG.md
 
 # The earliest frames in --contrast high when several characters are on screen.
 EARLY_COLOURS = {1: (255, 70, 200), 2: (40, 225, 240), 3: (255, 125, 20), 4: (190, 245, 50)}
@@ -19,7 +19,7 @@ STUN_COLOURS = ((0, (125, 75, 255)), (15, (255, 90, 200)), (30, (255, 225, 60)))
 ECB_COLOUR = (60, 255, 120)
 GRAB_COLOUR = (164, 88, 226)          # a soft purple, so it does not take over the picture
 FINE_WINDOW = 8                       # longest look-ahead with the finest pixels
-SMOOTH_WINDOW = 10                    # longest look-ahead with smoothed edges
+SMOOTH_WINDOW = 10                    # longest look-ahead with finer edges; a little beyond it they are softened
 PORT_COLOURS = {1: (235, 55, 55), 2: (60, 125, 255), 3: (245, 195, 30), 4: (45, 200, 90)}
 
 
@@ -106,9 +106,14 @@ def cell(args):
 
 def detail(args):
     """How many outline pixels fit across one heatmap pixel."""
-    if args.window > SMOOTH_WINDOW:              # no time to spare for smoothing
+    if args.window > SMOOTH_WINDOW:              # no time to spare for that: heat_rgba's `soft` is used instead
         return 1
     return max(1, min(4, int(np.ceil(2 * cell(args) / args.outline_cell - 0.02)) / 2))
+
+
+def soft(window):
+    """Whether to soften the outline instead. Even longer windows have no time for that either."""
+    return SMOOTH_WINDOW < window <= reach.ROUND_WINDOW
 
 
 def line_width(args):
@@ -198,12 +203,13 @@ def colour_table(window, style, port=None, alpha=110):
 
 
 def heat_rgba(grid, window, style, port=None, alpha=110, show="fill", width=3, grabs=None,
-              detail=1, crop_only=False):
+              detail=1, crop_only=False, soft=False):
     """Grid (row 0 = bottom) to an RGBA image (row 0 = top).
 
     With `grabs` given, `grid` holds strikes only and the grab range is drawn in purple on top.
     With `detail` above 1 the image is that many times finer than the grid, and the outlines are
     smoothed and drawn at the finer size.
+    With `soft`, the outlines blend into what is beside them, which hides the stair steps without the cost of `detail`.
     With `crop_only`, returns (image, x, y, width, height): just the used part, where it goes and
     the size of the whole picture, which is much quicker at fine sizes.
     """
@@ -255,7 +261,7 @@ def heat_rgba(grid, window, style, port=None, alpha=110, show="fill", width=3, g
             edges.append((_finer(grabs <= window, k), GRAB_COLOUR))
     width = round(width * k)                              # width counts grid pixels
     for area, colour in edges:
-        (_strong_edge if strong else _draw_edge)(img, area, colour, alpha, width)
+        (_strong_edge if strong else _draw_edge)(img, area, colour, alpha, width, soft and k == 1)
     y, x = round(top * k), round(left * k)
     img = _bytes(img[:full_h - y, :full_w - x])
     if crop_only:                       # row 0 goes to the top, so y counts down from there
@@ -289,15 +295,38 @@ def _round(width):
     return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * width + 1, 2 * width + 1))
 
 
-def _draw_edge(img, area, colour, alpha, width):
+def _draw_edge(img, area, colour, alpha, width, soft=False):
     """A band just inside the border of an area."""
     inner = cv2.erode(area, _round(width), borderType=cv2.BORDER_CONSTANT, borderValue=0)
-    np.putmask(img, area != inner, _packed(colour, min(255, alpha * 2)))
+    _band(img, area, inner, colour, min(255, alpha * 2), soft)
 
 
-def _strong_edge(img, area, colour, alpha, width):
+def _band(img, outer, inner, colour, alpha, soft):
+    """Colour what is in `outer` and not in `inner`."""
+    if not soft:
+        np.putmask(img, outer != inner, _packed(colour, alpha))
+        return
+    share = cv2.subtract(_covered(outer), _covered(inner))         # how much of each pixel is in the band
+    at = np.flatnonzero(share)
+    pixels = img.reshape(-1)[at].view(np.uint8).reshape(-1, 4).astype(np.float32)
+    share = share.ravel()[at].astype(np.float32) / 255
+    old, new = pixels[:, 3] * (1 - share), alpha * share           # opacity from each of the two
+    total = old + new
+    mixed = np.empty((len(at), 4), np.float32)
+    mixed[:, :3] = (pixels[:, :3] * old[:, None] + np.float32(colour) * new[:, None]) / np.maximum(total, 1e-6)[:, None]
+    mixed[:, 3] = total
+    img.reshape(-1)[at] = (mixed + .5).astype(np.uint8).view(np.uint32).ravel()
+
+
+def _covered(area):
+    """How much of each pixel an area covers once its stair steps are smoothed, 0-255. The edge fades over one pixel."""
+    blurred = cv2.GaussianBlur(area, (5, 5), 0)
+    return cv2.addWeighted(blurred, 2.75, blurred, 0, -223)
+
+
+def _strong_edge(img, area, colour, alpha, width, soft=False):
     """A bright band inside the border and a black one outside, so that one of them shows up on any stage."""
     solid = min(255, alpha * 3)
     outer = cv2.dilate(area, _round(width), borderType=cv2.BORDER_CONSTANT, borderValue=0)
-    np.putmask(img, outer != area, _packed((0, 0, 0), solid))
-    _draw_edge(img, area, tuple(round(c + (255 - c) * .45) for c in colour), solid, width)
+    _band(img, outer, area, (0, 0, 0), solid, soft)
+    _draw_edge(img, area, tuple(round(c + (255 - c) * .45) for c in colour), solid, width, soft)
