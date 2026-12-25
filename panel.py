@@ -148,7 +148,11 @@ def make_panel(args, on_close):
     content.findChild(QtWidgets.QComboBox, "region").setToolTip(
         "Overlap: where both characters can hit. Exclusion: where one can and the other cannot.")
 
-    choice("Contrast", "contrast", (("Normal", "normal"), ("High", "high"), ("Bands", "bands")), heat)
+    choice("Contrast", "contrast", (("Normal", "normal"), ("High", "high"), ("Bands", "bands"),
+                                    ("Border-High", "border")), heat)
+
+    content.findChild(QtWidgets.QComboBox, "contrast").setToolTip(
+        "Border-High: like High, with a bright and black edge that stands out on any stage")
 
     choice("Show", "show", (("Fill", "fill"), ("Outline", "outline"), ("Both", "both")), heat)
     attacks = QtWidgets.QComboBox()
@@ -188,7 +192,7 @@ def make_panel(args, on_close):
         tick.setChecked(getattr(args, name))
         tick.toggled.connect(lambda v, name=name: setattr(args, name, v))
         stunned.addRow(tick)
-    note = QtWidgets.QLabel("Follow-ups use the moves ticked in Moves Counted.")
+    note = QtWidgets.QLabel("Follow-ups consider the moves ticked in Moves Counted.")
     note.setObjectName("combo_note")
     note.setWordWrap(True)
     stunned.addRow(note)
@@ -348,30 +352,6 @@ def make_panel(args, on_close):
         box.toggled.connect(lambda on, o=option: toggle_option(o, on))
         movement.addWidget(box)
 
-    # -- hitbox data -------------------------------------------------------------
-    last = QtWidgets.QFormLayout()                 # rarely needed, so it is folded away at the end
-    column.addLayout(last)
-    data_group = section("Hitbox Data", "data_group", QtWidgets.QFormLayout, last)
-    note2 = QtWidgets.QLabel()
-    note2.setObjectName("hitbox_note")
-    note2.setWordWrap(True)
-    data_group.addRow(note2)
-    tick = QtWidgets.QCheckBox("Check Moves Against the Game")
-    tick.setObjectName("check_hitboxes")
-    tick.setToolTip("Writes hitbox-check.txt in the .bubble-theory folder in your user folder")
-    tick.setChecked(args.check_hitboxes)
-    tick.toggled.connect(lambda v: setattr(args, "check_hitboxes", v))
-    data_group.addRow(tick)
-
-    def refresh_note():
-        text = getattr(args, "hitbox_note", "") or "Shown once a game is running."
-        if note2.text() != text:
-            note2.setText(text)
-
-    refresh_note()
-    timer = QtCore.QTimer(panel)
-    timer.timeout.connect(refresh_note)
-    timer.start(1000)
     column.addStretch()
     panel.findChild(QtWidgets.QToolButton, "movelist_head").setChecked(True)      # starts open
 

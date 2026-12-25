@@ -36,6 +36,9 @@ none of those reach it, not that it is safe. Under **Moves Counted** you can lea
 red where both get there soonest. *Show Exclusion Only* is the area one could hit and the other could not, in port colours.
 Both use the ports ticked under Heatmap.
 
+**Contrast** sets how the colours change with time. If the edge is hard to see on a stage, use *Border-High*: a bright line
+with a black one around it.
+
 ## Player bubble
 
 A bubble around you, sized by how you really play. It needs the
@@ -95,9 +98,9 @@ runs out. The small stick shows the DI they used. *DI 100%* bent the launch as f
 
 Most hitboxes come from recorded data. The six normal attacks that were missing from it have been measured in the game
 itself, and Fox's jab and aerials matched it exactly. Any other move without hitboxes, such as Kirby's Hammer in the air, is learned once the overlay has seen all of it, which can
-take a few uses. **Hitbox Data** in the settings lists what it has learned.
+take a few uses.
 
-**Check Moves Against the Game** compares every move used with the game's own hitboxes, and writes the result to
+Started with `--check-hitboxes`, the overlay compares every move used with the game's own hitboxes, and writes the result to
 `hitbox-check.txt` in `.bubble-theory` in your user folder. What it measured goes in `checked-moves.json` beside it.
 
 <details>

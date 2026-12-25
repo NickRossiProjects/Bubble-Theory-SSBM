@@ -2,6 +2,12 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.50** Less jitter: what is drawn follows the game's own frame count instead of the clock, and each heatmap is worked
+  out ahead and shown together with the frame it belongs to. The delay itself is the same as before.
+- **v33.49** Circles have the shape they had before v33.48 again, without the flat sides, at the same speed.
+- **v33.48** Much quicker with several characters or many frames ahead: about three times as many heatmap updates a second at
+  11 frames. A new Contrast, Border-High, has a bright and black edge that stands out on any stage.
+  The Hitbox Data section is gone, as nothing is left to check; anything still missing is learned without it.
 - **v33.47** Kirby's Hammer on the ground. Fire Fox and Fire Bird are drawn in the direction they are really flying, also along
   the ground, instead of always straight up.
 - **v33.46** The dash attacks of Bowser, Donkey Kong, Luigi and Roy, measured in the real game, are built in. No normal attack

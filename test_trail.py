@@ -184,7 +184,7 @@ def test_overlay_feeds_every_reading(monkeypatch):
     seen, clock = [], [100.0]
     monkeypatch.setattr(overlay.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(s.trail, "update", lambda now, players, launches, boxes: seen.append((now, set(boxes))))
-    for _ in range(12):
+    for _ in range(16):
         s.next()
         clock[0] += 1 / 120
     times = [t for t, _ in seen]

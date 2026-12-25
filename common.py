@@ -6,7 +6,7 @@ import bubble
 import moves
 import reach
 
-VERSION = "33.47"                     # see CHANGELOG.md
+VERSION = "33.50"                     # see CHANGELOG.md
 
 # The earliest frames in --contrast high when several characters are on screen.
 EARLY_COLOURS = {1: (255, 70, 200), 2: (40, 225, 240), 3: (255, 125, 20), 4: (190, 245, 50)}
@@ -61,8 +61,8 @@ def add_arguments(ap):
     ap.add_argument("--disable", nargs="+", default=[], metavar="OPTION",
                     choices=reach.OPTIONS + ("all",),
                     help="turn off: " + " ".join(reach.OPTIONS) + " all")
-    ap.add_argument("--contrast", choices=("normal", "high", "bands"), default="normal",
-                    help="how strongly early and late frames differ")
+    ap.add_argument("--contrast", choices=("normal", "high", "bands", "border"), default="normal",
+                    help="how strongly early and late frames differ; border: like high, with an edge that stands out on any stage")
     ap.add_argument("--show", choices=("fill", "outline", "both"), default="both",
                     help="the heatmap, only the edge of the threat range, or both")
     ap.add_argument("--outline-width", type=int, default=1, help="edge thickness, 1-12")
@@ -209,6 +209,8 @@ def heat_rgba(grid, window, style, port=None, alpha=110, show="fill", width=3, g
     """
     reachable = grid if grabs is None else np.minimum(grid, grabs)
     k = detail
+    strong = style == "border"
+    spare = 2 + 2 * width * strong                         # room around it, also for the dark edge
     full_h, full_w = round(grid.shape[0] * k), round(grid.shape[1] * k)
     hit = reachable <= window
     rows, cols = np.flatnonzero(hit.any(axis=1)), np.flatnonzero(hit.any(axis=0))
@@ -216,13 +218,14 @@ def heat_rgba(grid, window, style, port=None, alpha=110, show="fill", width=3, g
         if crop_only:
             return np.zeros((0, 0, 4), np.uint8), 0, 0, full_w, full_h
         return np.zeros((full_h, full_w, 4), np.uint8)
-    top, left = max(rows[0] - 2, 0) // 2 * 2, max(cols[0] - 2, 0) // 2 * 2    # even: k may be 1.5
-    crop = (slice(top, rows[-1] + 3), slice(left, cols[-1] + 3))
+    top, left = max(rows[0] - spare, 0) // 2 * 2, max(cols[0] - spare, 0) // 2 * 2    # even: k may be 1.5
+    crop = (slice(top, rows[-1] + spare + 1), slice(left, cols[-1] + spare + 1))
     grid, reachable = grid[crop], reachable[crop]                # ignore the empty world
     grabs = None if grabs is None else grabs[crop]
 
     # One 32-bit number per pixel is several times quicker to fill than four bytes.
     img = np.zeros(grid.shape, np.uint32)
+    edges = []                                             # (area, colour) of each outline
     if show != "outline":
         table = np.ascontiguousarray(colour_table(window, style, port, alpha)).view(np.uint32).ravel()
         img = table.take(cv2.min(grid, window + 1))
@@ -243,14 +246,16 @@ def heat_rgba(grid, window, style, port=None, alpha=110, show="fill", width=3, g
         size = (round(img.shape[1] * k), round(img.shape[0] * k))
         img = cv2.resize(_bytes(img), size, interpolation=cv2.INTER_NEAREST)
         img = img.view(np.uint32).reshape(size[1], size[0])
-        smooth = _finer(reachable <= window, k)
-        img *= smooth                                     # trim the stair steps off the fill
-    if show != "fill":
-        colour = (255, 60, 40) if port is None else PORT_COLOURS[port]
-        width = round(width * k)                          # width counts grid pixels
-        _draw_edge(img, smooth if k > 1 else reachable <= window, colour, alpha, width)
+    area = _finer(reachable <= window, k)
+    if k > 1:
+        img = cv2.copyTo(_bytes(img), area).view(np.uint32)[..., 0]       # trim the stair steps off the fill
+    if show != "fill" or strong:
+        edges.append((area, (255, 60, 40) if port is None else PORT_COLOURS[port]))
         if grabs is not None:
-            _draw_edge(img, _finer(grabs <= window, k), GRAB_COLOUR, alpha, width)
+            edges.append((_finer(grabs <= window, k), GRAB_COLOUR))
+    width = round(width * k)                              # width counts grid pixels
+    for area, colour in edges:
+        (_strong_edge if strong else _draw_edge)(img, area, colour, alpha, width)
     y, x = round(top * k), round(left * k)
     img = _bytes(img[:full_h - y, :full_w - x])
     if crop_only:                       # row 0 goes to the top, so y counts down from there
@@ -271,18 +276,28 @@ def _packed(colour, alpha):
 
 
 def _finer(mask, k):
-    """The mask at k times the resolution, with the stair steps smoothed off."""
+    """The mask (as bytes, 0 or 255) at k times the resolution, with the stair steps smoothed off."""
+    big = mask.view(np.uint8) * np.uint8(255)
     if k == 1:
-        return mask
-    big = cv2.resize(mask.astype(np.uint8) * 255,
-                     (round(mask.shape[1] * k), round(mask.shape[0] * k)),
-                     interpolation=cv2.INTER_LINEAR)
+        return big
+    big = cv2.resize(big, (round(mask.shape[1] * k), round(mask.shape[0] * k)), interpolation=cv2.INTER_LINEAR)
     blur = 2 * int(k) + 1
-    return cv2.GaussianBlur(big, (blur, blur), 0) >= 128
+    return cv2.threshold(cv2.GaussianBlur(big, (blur, blur), 0), 127, 255, cv2.THRESH_BINARY)[1]
 
 
-def _draw_edge(img, hit, colour, alpha, width):
+def _round(width):
+    return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * width + 1, 2 * width + 1))
+
+
+def _draw_edge(img, area, colour, alpha, width):
     """A band just inside the border of an area."""
-    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * width + 1, 2 * width + 1))
-    inner = cv2.erode(hit.astype(np.uint8), kernel, borderType=cv2.BORDER_CONSTANT, borderValue=0)
-    np.putmask(img, hit & (inner == 0), _packed(colour, min(255, alpha * 2)))
+    inner = cv2.erode(area, _round(width), borderType=cv2.BORDER_CONSTANT, borderValue=0)
+    np.putmask(img, area != inner, _packed(colour, min(255, alpha * 2)))
+
+
+def _strong_edge(img, area, colour, alpha, width):
+    """A bright band inside the border and a black one outside, so that one of them shows up on any stage."""
+    solid = min(255, alpha * 3)
+    outer = cv2.dilate(area, _round(width), borderType=cv2.BORDER_CONSTANT, borderValue=0)
+    np.putmask(img, outer != area, _packed((0, 0, 0), solid))
+    _draw_edge(img, area, tuple(round(c + (255 - c) * .45) for c in colour), solid, width)

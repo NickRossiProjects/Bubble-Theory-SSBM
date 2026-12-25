@@ -223,7 +223,7 @@ class Learner:
             state = "ok" if not missing and worst <= CLOSE else "DIFFERS"
             lines.append(f"{state:8}{char.name:13}{label:14}state {action:<5}{n} frames, {missing} not recorded, "
                          f"furthest apart {worst}")
-        return "\n".join(lines) + "\n"
+        return "\n".join([*lines, self.summary()]) + "\n"
 
     def summary(self):
         left = [k for k in hitdata.LAST_HIT if k[1] not in self.known.get(k[0], {})]

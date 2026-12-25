@@ -30,6 +30,7 @@ import trail
 import waiting
 
 CAMERA_ASPECT = 1.2173333          # the game camera's own aspect ratio
+EARLY = 15                         # a heatmap this many frames ahead waits its turn; more means the game jumped
 
 
 def project(cam, points, aspect):
@@ -450,7 +451,9 @@ class Source:
         self.pool = concurrent.futures.ThreadPoolExecutor(1) if background else None
         self.checker = concurrent.futures.ThreadPoolExecutor(1) if background else None
         self.workers = concurrent.futures.ThreadPoolExecutor(min(4, os.cpu_count() or 1))
-        self.job, self.drawn, self.cache = None, [], {}
+        self.job, self.drawn, self.cache = None, [], {}      # job: (frame it is for, the work)
+        self.before = None                      # the game's frame at the reading before this one
+        self.ready = collections.deque()        # heatmaps for frames that are not drawn yet: (frame, heatmap)
         self.checking = None                    # the follow-up check being worked out
         self.falling = {}                       # projectile -> (time, speed, gravity)
         self.lines = []                         # DI paths: [(kind, world points, frames of hitstun)]
@@ -462,6 +465,7 @@ class Source:
         self.stuns = []                         # (port, player, frames left, kind)
         self.overlap = None                     # the last overlap or exclusion drawn: (what it was made from, pictures)
         self.overlapping = None                 # whether there is any, or None when it is not asked for
+        self.view = None                        # what the camera and the characters were last seen doing
         self.one, self.two = Bubble(args), Bubble(args, second=True)
 
     def close(self):
@@ -613,8 +617,8 @@ class Source:
                 cached = self.cache[port] = (key, image, place)
             return port, cached[1], p, cached[2]
 
-        # Several characters are worked out side by side.
-        drawn = list(self.workers.map(one, players) if len(players) > 1 else map(one, players))
+        # One after the other: side by side they keep waiting for each other, which takes longer.
+        drawn = [one(player) for player in players]
         if region == "all":
             self.overlapping = None
             return drawn
@@ -643,12 +647,19 @@ class Source:
                 for port, empty, p, at in drawn]
 
     def delayed(self, now, read_at):
-        """The newest reading that is at least `delay` game frames old."""
+        """The newest reading that is at least `delay` game frames old.
+
+        Goes by the game's own frame count: by the clock, a frame was now and then shown twice and the next one
+        skipped, which looked like jitter. The clock only decides when the game stands still.
+        """
         if (self.args.trail or self.args.di_lines) and not self.history:
             self.trail.update(read_at, *now[1:4])
         self.history.append((read_at, now))
-        cutoff = read_at - self.args.delay / 60
-        while len(self.history) > 1 and self.history[1][0] <= cutoff:
+        delay = self.args.delay
+        # One reading behind the count, which keeps the timing that Delay has always had.
+        count, self.before = (now[4] if not delay or self.before is None else self.before), now[4]
+        waited = read_at - (delay + 2) / 60 if delay else read_at
+        while len(self.history) > 1 and (self.history[1][1][4] <= count - delay or self.history[1][0] <= waited):
             self.history.popleft()
             if self.args.trail or self.args.di_lines:      # every reading, so that no hit is missed
                 self.trail.update(self.history[0][0], *self.history[0][1][1:4])
@@ -658,6 +669,8 @@ class Source:
         now = self.snapshot()
         if now is None:                      # never leave a heatmap up in a blocked mode
             self.history.clear()
+            self.ready.clear()
+            self.before = None
             self.drawn, self.job, self.checking, self.lines, self.marks = [], None, None, [], []
             self.stuns, self.verdicts = [], {}
             self.trail.reset()
@@ -666,7 +679,7 @@ class Source:
             return None
         if self.steady:
             self.learner.see(now[1], now[3], self.args.check_hitboxes)
-        self.args.hitbox_note = self.learner.summary()
+        newest = now
         cam, players, launches, _, count = self.delayed(now, time.monotonic())
         if not (self.args.trail or self.args.di_lines):
             self.trail.reset()
@@ -692,13 +705,18 @@ class Source:
         if self.pool is None:
             self.drawn = self.render(players, launches, self.settings())
         else:
-            if self.job and self.job.done():
-                self.drawn = self.job.result()
+            # Worked out from the newest reading, so that it is ready by the time that frame is drawn.
+            if self.job and self.job[1].done():
+                self.ready.append((self.job[0], self.job[1].result()))
                 self.job = None
             if self.job is None:
-                self.job = self.pool.submit(self.render, players, launches, self.settings())
+                self.job = newest[4], self.pool.submit(self.render, *newest[1:3], self.settings())
+            while self.ready and not 0 < self.ready[0][0] - count <= EARLY:
+                self.drawn = self.ready.popleft()[1]
         # The shape may be a few milliseconds old, but it is placed where the character is now.
         current = {port: p for port, p, *_ in players}
+        self.view = (*cam.eye, *cam.interest, cam.fov, *((k, p.action.value, p.action_frame, p.position.x, p.position.y,
+                                                          p.hitlag_left) for k, p in current.items()))
         self.one.update(current, count)
         self.two.update(current, count)
         shown = [(port, image, current[port], place)
@@ -714,6 +732,7 @@ def make_widget(source, args, pid=None):
         seen = None                        # last picture shape detected
         game_closed = False
         placed = None                      # last window rectangle reported
+        painted = None                     # when it was last drawn, and what of
         looking, looked = None, 0.0        # screen grab in progress, and when it started
         watcher = concurrent.futures.ThreadPoolExecutor(1)
 
@@ -729,7 +748,13 @@ def make_widget(source, args, pid=None):
             except RuntimeError:
                 self.game_closed = True
                 QtWidgets.QApplication.quit()
-            self.update()
+            # The game is read more often than it moves on, and drawing the same picture again takes time
+            # from working out the next one. A few times a second anyway, for what fades or moves by itself.
+            now, view = time.monotonic(), (source.view, source.drawn, self.frame is None)
+            if self.painted is None or now - self.painted[0] > 0.03 or not (
+                    view[0] == self.painted[1][0] and view[1] is self.painted[1][1] and view[2] == self.painted[1][2]):
+                self.painted = now, view
+                self.update()
 
         def follow(self):
             if args.rect:

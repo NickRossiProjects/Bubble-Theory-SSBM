@@ -207,17 +207,55 @@ class Canvas:
         return full
 
     def _circles(self, out):
-        """Paint a disc per hitbox, latest frame first so that earlier ones end up on top."""
+        """Paint a disc per hitbox, latest frame first so that earlier ones end up on top.
+
+        All the discs of one size and frame go in one call. A call each was the slowest part, and
+        with two characters worked out side by side the calls kept interrupting one another.
+        """
         flat, t = np.concatenate(self.touched), np.concatenate(self.times)
         order = np.lexsort((t, flat))                       # each disc once, at its earliest
         flat, t = flat[order], t[order]
         first = np.ones(len(flat), bool)
         first[1:] = flat[1:] != flat[:-1]
         flat, t = flat[first], t[first]
-        order = np.argsort(t, kind="stable")[::-1]
-        r, y, x = np.unravel_index(flat[order], (self.max_r + 1,) + self.shape)
-        for x_, y_, r_, t_ in zip(x.tolist(), y.tolist(), r.tolist(), t[order].tolist()):
-            cv2.circle(out, (x_ * 16, y_ * 16), r_ * 16, t_, -1, cv2.LINE_8, 4)    # 1/16 pixel
+        r, y, x = np.unravel_index(flat, (self.max_r + 1,) + self.shape)
+        top = int(r.max())
+        y0, x0 = int(y.min()) - top, int(x.min()) - top
+        small = np.full((int(y.max()) + top + 1 - y0, int(x.max()) + top + 1 - x0), 255, np.uint8)
+        order = np.lexsort((-t.astype(int), r))
+        r, t, x, y = r[order], t[order].astype(np.uint8), x[order] - x0, y[order] - y0
+        dots = np.stack([x, y], 1).astype(np.int32).reshape(-1, 1, 1, 2)
+        starts = np.flatnonzero(np.r_[True, (r[1:] != r[:-1]) | (t[1:] != t[:-1])])
+        groups = [(int(t[i]), int(r[i]), i, j) for i, j in zip(starts, np.r_[starts[1:], len(r)])]
+        for when, size, i, j in sorted(groups, key=lambda g: -g[0]):
+            cv2.polylines(small, list(dots[i:j]), True, when, 2 * rim(size)[0])      # a thick dot is a disc
+        # Those discs have flat sides with a point in the middle. The few pixels that make them look round:
+        at, flat = y * small.shape[1] + x, small.ravel()
+        for size in np.unique(r).tolist():
+            i, j = np.searchsorted(r, (size, size + 1))
+            _, dy, dx = rim(size)
+            spots = at[i:j, None] + (dy * small.shape[1] + dx)
+            when = np.broadcast_to(t[i:j, None], spots.shape)
+            later = flat[spots] > when
+            flat[spots[later]] = when[later]                    # latest first, so the earliest is what stays
+        top, left = max(y0, 0), max(x0, 0)
+        place = out[top:y0 + small.shape[0], left:x0 + small.shape[1]]
+        small = small[top - y0:, left - x0:][:place.shape[0], :place.shape[1]]
+        np.copyto(place, small, where=small < 255)
+
+
+@lru_cache(maxsize=None)
+def rim(r):
+    """The biggest thick dot that fits in a smoothly drawn circle, and offsets (y, x) of the pixels it leaves out."""
+    good = np.zeros((2 * r + 5, 2 * r + 5), np.uint8)
+    cv2.circle(good, ((r + 2) * 16, (r + 2) * 16), r * 16, 1, -1, cv2.LINE_8, 4)             # 1/16 pixel
+    for size in range(r, 0, -1):
+        dot = np.zeros_like(good)
+        cv2.polylines(dot, [np.array([[[r + 2, r + 2]]], np.int32)], True, 1, 2 * size)
+        if (dot <= good).all():
+            break
+    y, x = np.nonzero(good > dot)
+    return size, y - r - 2, x - r - 2
 
 
 class Planner:
@@ -235,7 +273,9 @@ class Planner:
         self.sample = max(SAMPLE, window // 5)
         self.snap = max(1.5, window / 12)          # start positions this close are merged
         self.ground = {}                   # kind -> {(x, y, face): earliest start}
-        self.paths, self.air = [], {}      # kind -> {(x, y, vx, vy, face): (start, path, floor)}
+        self.paths = []                    # positions on every frame of each way through the air
+        self.spans = {}                    # kind -> [(path, first frame, end, face, floor)]
+        self._air = {}                     # kind -> the starts worked out from those
 
     # -- movement ------------------------------------------------------------
 
@@ -303,23 +343,43 @@ class Planner:
             table[key] = (t, x, y, face)
 
     def add_air(self, kind, path, times, face, floor):
-        table = self.air.setdefault(kind, {})
-        index = None
+        if len(times):
+            self.spans.setdefault(kind, []).append((len(self.paths), times[0], times[-1] + 1, face, floor))
+            self.paths.append(path)
+
+    def air(self, kind="air"):
+        """Where in the air an attack could start: [(start, path, face, floor)], each place once, at its earliest.
+
+        All the paths are gone through together, which is much quicker than frame by frame.
+        """
+        if kind not in self._air:
+            self._air[kind] = self._starts(self.spans[kind]) if kind in self.spans else []
+        return self._air[kind]
+
+    def _starts(self, spans):
+        index, first, end, face, floor = zip(*spans)
+        index, face = np.array(index), np.array(face)
+        ground = np.array([-np.inf if f is None else f for f in floor])[:, None]
+        path = np.array([self.paths[i] for i in index])               # (spans, frames, 2)
+        t = np.arange(self.window)
+        first, end = np.array(first)[:, None], np.array(end)[:, None]
+        used = (t >= first) & (t < end)
         if self.window > ROUND_WINDOW:      # long windows: every other take-off looks the same
-            times = times[::2]
-        for t in times:
-            if t >= self.window:
-                break
-            x, y = path[t]
-            nx, ny = path[t + 1]
-            if floor is not None and y <= floor and ny <= y and t > 0:
-                break                        # landed (a jump leaving the floor is still rising)
-            key = (round(x / self.snap), round(y / self.snap), round((nx - x) * 2), round((ny - y) * 2), face)
-            if key not in table or t < table[key][0]:
-                if index is None:
-                    index = len(self.paths)
-                    self.paths.append(path)
-                table[key] = (t, index, face, floor)
+            used &= (t - first) % 2 == 0
+        here, step = path[:, :-1], np.diff(path, axis=1)
+        # Landed (a jump leaving the floor is still rising).
+        landed = used & (here[..., 1] <= ground) & (path[:, 1:, 1] <= here[..., 1]) & (t > 0)
+        used &= ~np.logical_or.accumulate(landed, axis=1)
+        n, t = np.nonzero(used)
+        if not len(n):
+            return []
+        place = np.concatenate([np.rint(here[n, t] / self.snap), np.rint(step[n, t] * 2), face[n, None]], 1)
+        order = np.lexsort((t, *place.T))                             # stable: ties keep the path found first
+        place = place[order]
+        new = np.r_[True, (place[1:] != place[:-1]).any(1)]
+        keep = np.sort(order[new])
+        n, t = n[keep], t[keep]
+        return list(zip(t.tolist(), index[n].tolist(), face[n].tolist(), [floor[i] for i in n.tolist()]))
 
     def airborne(self, x, y, vx, vy, t0, floor, jumps, face, drift, act_from=None):
         """Everything from an airborne state: aerials, double jump, fast fall, landing."""
@@ -537,7 +597,7 @@ class Planner:
         for t, x, y, face in self.ground.get("stand", {}).values():
             if t + gun.ground_fire <= self.window:
                 shot(t + gun.ground_fire, x, y, face, gun.ground_muzzle)
-        for t, i, face, floor in self.air.get("air", {}).values():
+        for t, i, face, floor in self.air():
             fire = t + gun.air_fire
             if fire <= self.window:
                 if floor is None or self.paths[i][fire][1] > floor:      # landing cancels it
@@ -572,7 +632,7 @@ class Planner:
         for t, x, y, face in self.ground.get("stand", {}).values():
             add(t + soon, (x, y), face, False, y)
         soon = laser_data.fire_frame(kind, True)
-        for t, i, face, floor in self.air.get("air", {}).values():
+        for t, i, face, floor in self.air():
             fire = t + soon
             if fire <= self.window and (floor is None or self.paths[i][fire][1] > floor):
                 add(fire, self.paths[i][fire - back], face, True, floor)
@@ -735,8 +795,8 @@ class Planner:
         if not self.paths:
             return
         paths = np.array(self.paths)
-        for kind, table in self.air.items():
-            starts = list(table.values())
+        for kind in self.spans:
+            starts = self.air(kind)
             ids = moves.FLOAT_AERIALS if kind == "float" else moves.aerials(char)
             for action_id in ids:
                 data = chain_arrays(char, (action_id,)) if self.allows((action_id,)) else None

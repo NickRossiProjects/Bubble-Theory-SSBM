@@ -275,7 +275,7 @@ def test_overlay_learns_as_it_runs(table, monkeypatch):
     for f in range(1, 33):
         now[0] = f
         s.next()
-    assert active(C.DK, 50) == list(range(9, 21)) and s.args.hitbox_note.startswith("1 learned")
+    assert active(C.DK, 50) == list(range(9, 21)) and s.learner.summary().startswith("1 learned")
 
 
 def test_kirbys_hammer_is_counted():

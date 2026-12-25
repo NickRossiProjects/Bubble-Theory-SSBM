@@ -121,7 +121,7 @@ def test_projection():
     assert right[0] > 0.5 and np.isclose(up[1], 0.5 - 10 / (200 * np.tan(np.radians(15))) / 2)
 
 
-@pytest.mark.parametrize("style", ["normal", "high", "bands"])
+@pytest.mark.parametrize("style", ["normal", "high", "bands", "border"])
 def test_widget_draws_at_the_right_place(style):
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
     from PySide6 import QtCore, QtGui, QtWidgets
@@ -184,6 +184,57 @@ def test_contrast_high_has_no_white():
         assert lut.min(axis=1).max() < 120
 
 
+def test_strong_border_is_bright_inside_and_black_outside():
+    grid = np.full((60, 60), reach.NEVER, np.uint16)
+    grid[20:40, 20:40] = 3
+    for port, show in ((None, "both"), (1, "fill"), (2, "outline"), (4, "both")):
+        img = common.heat_rgba(grid, 7, "border", port, 110, show, 1).astype(int)
+        assert img[30, 19, :3].max() == 0 and img[30, 19, 3] == 255 and not img[30, 18].any()
+        assert img[30, 20, :3].max() > 200 and img[30, 20, :3].mean() > 100 and img[30, 20, 3] == 255
+        cropped, x, y, *_ = common.heat_rgba(grid, 7, "border", port, 110, show, 1, crop_only=True)
+        assert (cropped == img[y:y + cropped.shape[0], x:x + cropped.shape[1]]).all()
+        assert (cropped[..., 3] > 0).sum() == (img[..., 3] > 0).sum()              # the dark edge is not cut off
+
+
+def test_circles_drawn_together_look_like_circles_drawn_one_by_one():
+    import cv2
+    rng = np.random.default_rng(5)
+    canvas = reach.Canvas(11, 0.2)
+    x, y = rng.uniform(-111, 111, 500), rng.uniform(-61, 101, 500)              # also over the edges
+    r, t = rng.choice([0.2, 1.0, 2.6, 3.9, 5.1, 9.0], 500), rng.integers(1, 12, 500)
+    canvas.add(x, y, r, t)
+    want = np.full(canvas.shape, reach.NEVER, np.uint16)
+    for i in np.argsort(-t, kind="stable"):
+        px, py = int(np.rint((x[i] - reach.X_MIN) / 0.2)), int(np.rint((y[i] - reach.Y_MIN) / 0.2))
+        if 0 <= px < want.shape[1] and 0 <= py < want.shape[0]:
+            cv2.circle(want, (px * 16, py * 16), int(np.rint(r[i] / 0.2)) * 16, int(t[i]), -1, cv2.LINE_8, 4)
+    assert (canvas.grid() == want)[1:-1, 1:-1].all()          # circles cut off by the very edge are rounded differently
+
+
+def test_the_same_picture_is_not_drawn_again_at_once(monkeypatch):
+    from PySide6 import QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    source = overlay.Source(fake(), overlay.parse(["--delay", "0"]))
+    w = overlay.make_widget(source, source.args)
+    clock, drawn = [100.0], []
+    monkeypatch.setattr(overlay.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(w, "update", lambda: drawn.append(clock[0]))
+    source.drawn = still = [((1, 0), np.zeros((0, 0, 4), np.uint8), None, (0, 0, 0, 0))]
+    monkeypatch.setattr(source, "render", lambda *_: source.drawn)
+    for clock[0] in (100.0, 100.008, 100.016):
+        w.tick()
+    assert drawn == [100.0]
+    source.drawn = list(still)                       # a new heatmap
+    w.tick()
+    assert len(drawn) == 2
+    monkeypatch.setattr(source.game, "player", lambda port, follower=False: player(melee.Character.FOX, x=11.0) if port == 1 and not follower else None)
+    w.tick()                                         # they moved
+    assert len(drawn) == 3
+    clock[0] += 0.05                                 # nothing new, but something may be fading
+    w.tick()
+    assert len(drawn) == 4 and app
+
+
 def test_outline_is_only_the_border():
     grid = reach.compute(player(melee.Character.FOX), 20)
     fill, outline = (common.heat_rgba(grid, 20, "normal", show=s)[..., 3] > 0
@@ -216,9 +267,51 @@ def test_defaults():
 
 
 def test_delay_counts_game_frames():
-    source = overlay.Source(fake(), overlay.parse(["--delay", "2"]))
-    seen = [source.delayed(i, i * 0.008) for i in range(20)]     # one reading every 8 ms
-    assert seen[-1] == 14                    # 40 ms behind: at least 2 frames (33 ms) old
+    for delay in (0, 1, 2, 5):
+        source = overlay.Source(fake(), overlay.parse(["--delay", str(delay)]))
+        clock = [i * 0.008 + 0.003 * (i % 3) for i in range(200)]                # about one reading every 8 ms
+        read = [(None, (), {}, {}, int(t * 60)) for t in clock]
+        seen = [source.delayed(now, t)[4] for now, t in zip(read, clock)]
+        steps = {b - a for a, b in zip(seen[20:], seen[21:])}
+        assert steps <= {0, 1}                                                   # no frame skipped or gone back to
+        assert {now[4] - s for now, s in zip(read[20:], seen[20:])} <= {delay, delay + 1 if delay else 0}
+        still = [source.delayed(read[-1], clock[-1] + i * 0.008) for i in range(1, 20)]
+        assert still[-1][4] == read[-1][4]                                       # paused: catches up
+
+
+def test_a_heatmap_waits_for_its_own_frame(monkeypatch):
+    from concurrent.futures import Future
+    source = overlay.Source(fake(), overlay.parse(["--delay", "1"]), background=True)
+    player_ = player(melee.Character.FOX)
+    frame, clock, made = [0], [50.0], []
+    monkeypatch.setattr(overlay.time, "monotonic", lambda: clock[0])
+    cam = source.game.camera()
+    monkeypatch.setattr(source, "snapshot", lambda: (cam, [((1, 0), player_, None, (), None, 0)], {}, {}, frame[0]))
+    source.steady = False
+
+    class Now:                                                                   # finishes at once
+        def submit(self, work, *_):
+            done = Future()
+            made.append(frame[0])
+            done.set_result([((1, 0), frame[0], player_, (0, 0, 0, 0))])
+            return done
+
+        def shutdown(self, **_):
+            pass
+
+    source.pool.shutdown()
+    source.pool = Now()
+    for step in range(40):
+        frame[0], clock[0] = 100 + step // 2, 50 + step / 120
+        source.next()
+        if step > 6:
+            assert source.drawn[0][1] == source.history[0][1][4]                 # the shape and the place agree
+    frame[0] = 20                                                                # the replay was rewound
+    for step in range(12):
+        clock[0] += 1 / 120
+        source.next()
+    assert source.drawn[0][1] == 20 and made[-1] == 20
+    source.close()
 
 
 def test_heatmap_follows_the_newest_position():
@@ -417,7 +510,7 @@ def test_panel_sections_fold():
     app.processEvents()
     closed = w.height()
     for name, inside in (("sizing", ("show_frame", "scale", "window_width", "auto_shape", "cover")),
-                         ("detail", ("outline_width", "outline_cell", "cell")), ("data_group", ("check_hitboxes", "hitbox_note")),
+                         ("detail", ("outline_width", "outline_cell", "cell")),
                          ("movement", ("dash", "shield", "float")),
                          ("movelist", ("move_aerials", "move_specials"))):
         body = w.findChild(QtWidgets.QWidget, name)
@@ -866,7 +959,7 @@ def test_menu_choices_are_capitalized_and_still_set_the_option():
     w = panel.make_panel(args, lambda: None)
     find = lambda name: w.findChild(QtWidgets.QComboBox, name)
     assert find("contrast").currentText() == "Bands" and find("cover").currentText() == "Screen"
-    for name, choices in (("contrast", ("normal", "high", "bands")), ("region", ("all", "overlap", "exclusion")),
+    for name, choices in (("contrast", ("normal", "high", "bands", "border")), ("region", ("all", "overlap", "exclusion")),
                           ("show", ("fill", "outline", "both")),
                           ("cover", ("game", "window", "screen")), ("display", ("heatmap", "bubble", "both")),
                           ("bubble", ("habits", "style", "time")), ("attacks", ("both", "hitboxes", "grabs"))):
@@ -981,7 +1074,7 @@ def test_every_setting_has_headline_capitals():
     box = panel.make_panel(overlay.parse([]), lambda: None)
     texts = [w.text() for w in box.findChildren(QtWidgets.QAbstractButton)]
     texts += [w.title() for w in box.findChildren(QtWidgets.QGroupBox)]
-    texts += [w.text() for w in box.findChildren(QtWidgets.QLabel) if w.objectName() not in ("combo_note", "hitbox_note")]
+    texts += [w.text() for w in box.findChildren(QtWidgets.QLabel) if w.objectName() != "combo_note"]
     for combo_box in box.findChildren(QtWidgets.QComboBox):
         texts += [combo_box.itemText(i) for i in range(combo_box.count()) if "#" not in combo_box.itemText(i)]
     texts = [t for t in texts if t and not t.endswith(".")]
@@ -995,6 +1088,5 @@ def test_where_the_sections_live():
     box.show()
     head = lambda name: box.findChild(QtWidgets.QToolButton, f"{name}_head")
     assert head("detail").parent().objectName() == head("sizing").parent().objectName() == "picture_group"
-    assert head("detail").isVisible() and not head("data_group").isChecked()
-    assert not box.findChild(QtWidgets.QCheckBox, "check_hitboxes").isVisible()
+    assert head("detail").isVisible() and head("data_group") is None
     assert box.findChild(QtWidgets.QCheckBox, "stun").text() == "Frames of Stun Remaining" and app
