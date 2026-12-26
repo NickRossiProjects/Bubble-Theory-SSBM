@@ -336,3 +336,62 @@ def test_foxs_laser_is_nothing_to_react_to():
     s.next()
     along = [0, len(bubble.RAYS) // 2]                                # along the ground, both ways
     assert s.one.threats[2, 0][1][along].max() < 62 < 68 < threat(player(FOX), 20)[along].max()
+
+
+def test_rings_of_a_matchup():
+    versus = {str(FALCO.value): {"commit": 20.0, "mixed": 30.0, "step": 5, "bands": [[["grab", .9]]] * 15, "games": 12}}
+    s = source(22, "--bubble", "habits")
+    for own, commit, text in (({**HABITS, "versus": versus}, 20, ["Rings: against FALCO, from 12 games"]),
+                              ({**HABITS, "versus": {}}, 24, ["Rings: all matchups together (too few games against FALCO)"]),
+                              (HABITS, 24, [])):                                 # saved by an older analyzer
+        s.one.habits = {FOX.value: own}
+        s.next()
+        assert np.ptp(s.one.bubble[0][:, 0]) == pytest.approx(2 * commit) and s.one.notes[1:] == text
+        assert ("grab 90%" in s.one.notes[0]) == (commit == 20)
+    s.one.habits = {FOX.value: {**HABITS, "versus": versus}}
+    s.args.matchups = False
+    s.next()
+    assert np.ptp(s.one.bubble[0][:, 0]) == pytest.approx(48) and len(s.one.notes) == 1
+
+
+def test_the_matchup_tick():
+    from PySide6 import QtWidgets
+    import panel
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    args = overlay.parse(["--display", "bubble"])
+    box = panel.make_panel(args, lambda: None)
+    box.show()
+    tick = box.findChild(QtWidgets.QCheckBox, "matchups")
+    assert args.matchups and tick.isChecked() and tick.isVisible()
+    tick.setChecked(False)
+    assert not args.matchups
+    box.findChild(QtWidgets.QComboBox, "bubble").setCurrentIndex(2)
+    assert not tick.isVisible() and app
+
+
+def test_each_ring_says_how_big_it_is(monkeypatch):
+    s = habit_source(30)
+    assert [(i, round(r)) for i, _, _, r in s.one.sizes] == [(0, 24), (1, 37)]
+    assert s.one.sizes[0][1:3] == pytest.approx((0, bubble.CHEST + 24))                     # straight up
+    for gap in (20, -20):
+        t = source(gap)
+        for i, x, y, r in t.one.sizes:                                                      # on the opponent's side
+            assert np.sign(x) == np.sign(gap) and abs(x) == pytest.approx(r, abs=.6) and y == pytest.approx(bubble.CHEST, abs=2)
+            assert np.hypot(t.one.bubble[i][:, 0] - x, t.one.bubble[i][:, 1] - y).min() < .1
+        assert t.one.sizes
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    from PySide6 import QtCore, QtGui, QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    w = overlay.make_widget(s, s.args)
+    w.resize(730, 600)
+    w.frame = s.next()
+    pictures = []
+    for s.args.radius in (True, False):
+        img = QtGui.QImage(730, 600, QtGui.QImage.Format_ARGB32)
+        img.fill(0)
+        w.render(img, QtCore.QPoint(), QtGui.QRegion(), QtWidgets.QWidget.RenderFlag(0))
+        pictures.append(np.frombuffer(img.constBits(), np.uint8).reshape(600, 730, 4).copy())
+    rows, cols = np.nonzero((pictures[0] != pictures[1]).any(axis=2))
+    at = overlay.project(w.frame[0], [(0, bubble.CHEST + 24, 0)], s.args.picture_aspect)[0] * (730, 600)
+    near = (np.abs(cols - at[0]) < 40) & (np.abs(rows - at[1]) < 15)
+    assert near.sum() > 100 and np.abs(cols - at[0]).max() < 60 and app                     # only the labels differ

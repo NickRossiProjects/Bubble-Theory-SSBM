@@ -241,3 +241,20 @@ def test_a_handful_of_decisions_is_not_drawn(monkeypatch):
     import report
     monkeypatch.setattr(report, "decisions", lambda games: {"last": 0, "counts": np.zeros((4, 1))})
     assert "Not enough" in report.habit_section([], "Fox", [])
+
+
+def test_each_matchup_gets_its_own_line():
+    import habits
+    def mix(*parts):
+        return [{**g, "opp": opp, "char": 1} for k, (opp, line, n) in enumerate(parts)
+                for g in player_with_line(line, n, seed=k)]
+    games = mix((22, 20, 40), (1, 34, 20), (9, 27, 6))
+    found = habits.versus(games, habits.decisions(games))
+    assert set(found) == {22, 1} and found[22][0] == 40                          # 6 games are too few
+    assert abs(found[22][1]["lines"]["commit"][0] - 20) < 3.5 and abs(found[1][1]["lines"]["commit"][0] - 34) < 4.5
+    saved = habits.for_overlay(games)
+    assert saved["versus"]["22"]["commit"] < saved["commit"] < saved["versus"]["1"]["commit"]
+    assert saved["versus"]["1"]["games"] == 20 and saved["versus"]["1"]["bands"]
+    same = mix((22, 27, 30), (1, 27, 12))                                        # no difference: none is made up
+    found = habits.versus(same, habits.decisions(same))
+    assert abs(found[22][1]["lines"]["commit"][0] - found[1][1]["lines"]["commit"][0]) < 3

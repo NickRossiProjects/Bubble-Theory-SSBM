@@ -4,7 +4,8 @@ habits (default): rings at the distances where your own decisions change.
     red      closer than your commit line: more than half of what you start is an attack or grab
     amber    mixed: between a half and a third
     outside  you mostly move
-With it, in words: what you usually do at this distance, and how you usually respond when the
+Against a character you have enough games with, the rings are those of that matchup.
+    With it, in words: what you usually do at this distance, and how you usually respond when the
 opponent starts something.
 
 style: no rings. How each attack was brought: walling, running in, up close, or punishing a miss, and the
@@ -105,6 +106,17 @@ def habits_for(saved, char):
     return saved[most], most
 
 
+def against(habits, char):
+    """(habits, note): with this matchup's own rings if there are enough games of it, and which ones they are."""
+    own, name = habits.get("versus"), char.name
+    if not isinstance(own, dict):
+        return habits, None                            # saved by an analyzer that did not tell matchups apart
+    if str(char.value) not in own:
+        return habits, f"Rings: all matchups together (too few games against {name})"
+    own = own[str(char.value)]
+    return {**habits, **own}, f"Rings: against {name}, from {own['games']} games"
+
+
 def ring(distance, me):
     """Where the opponent's chest is when they are this far from me."""
     return around_me(np.full(len(RAYS), float(distance)), me)
@@ -183,6 +195,13 @@ def around_me(r, me):
     if me.on_ground and me.position.y < 1:
         pts[:, 1] = np.maximum(pts[:, 1], me.position.y)
     return pts
+
+
+def spot_on(r, me, toward=None):
+    """(x, y, radius) of a ring's label: straight up, or on the side of `toward`, where the size depends on the side."""
+    x, y = (0.0, 1.0) if toward is None else (toward[0] - me.position.x, toward[1] - me.position.y - CHEST)
+    k = int(np.argmin(RAYS @ (x, y)))                       # the ring is their reach turned round, so the opposite ray
+    return (*around_me(r, me)[k], float(r[k]))
 
 
 def contains(points, spot):

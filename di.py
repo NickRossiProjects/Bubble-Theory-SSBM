@@ -5,6 +5,12 @@ predict SDI, platforms, walls, ceilings or techs.
 """
 import math
 from collections import namedtuple
+from functools import lru_cache
+
+import cv2
+import numpy as np
+
+WAYS = 37                              # how finely the area is worked out: DI in steps of a degree
 
 Launch = namedtuple("Launch", "x y vx vy kbx kby stick_x stick_y hitlag hitstun gravity fall "
                               "friction decay di_degrees min_stick asdi floor "
@@ -77,6 +83,11 @@ def box(launch):
     return [(launch.x + dx, launch.y + dy) for dx, dy in (top, right, bottom, left)]
 
 
+def middle(launch):
+    """How far the middle of the collision box is above the point that moves."""
+    return (launch.ecb[0][1] + launch.ecb[1][1]) / 2
+
+
 def paths(launch):
     """[(kind, points)]. Before DI happens (during hitlag) there is one line per choice.
 
@@ -102,4 +113,79 @@ def paths(launch):
             x, y = x + sx * launch.asdi, y + sy * launch.asdi
         kb = influence(kbx, kby, sx, sy, launch.di_degrees)
         out.append(line("stick", *kb, x, y))
+    return out
+
+
+Area = namedtuple("Area", "safe ko marks")
+# safe, ko: outlines of where they could be, in world units; ko for DI that ends past a blast zone.
+# marks: {frame: lines through all the places they could be on it}
+
+
+def area(launch):
+    """Everywhere they could be during hitstun, over every amount of DI, or None once the DI is decided.
+
+    Without the shift from holding the stick as hitlag ends. The same for all of one hit, so it is kept.
+    """
+    if launch.hitlag <= 0 or not math.hypot(launch.kbx, launch.kby):
+        return None
+    return _area(launch._replace(hitlag=1.0, stick_x=0.0, stick_y=0.0))
+
+
+def released(launch):
+    """The launch as hitlag ends: moved by the stick (ASDI), but not into the stage."""
+    if math.hypot(launch.stick_x, launch.stick_y) < launch.min_stick:
+        return launch
+    x, y = launch.x + launch.stick_x * launch.asdi, launch.y + launch.stick_y * launch.asdi
+    foot = launch.ecb[1][1]
+    if launch.floor is not None and abs(x) <= launch.floor and launch.y + foot >= 0 > y + foot:
+        y = -foot
+    return launch._replace(x=x, y=y)
+
+
+@lru_cache(maxsize=16)
+def _area(launch):
+    size, angle = math.hypot(launch.kbx, launch.kby), math.atan2(launch.kby, launch.kbx)
+    turns = np.radians(np.linspace(-launch.di_degrees, launch.di_degrees, WAYS)) + angle
+    ways = [trace(launch, size * math.cos(a), size * math.sin(a)) for a in turns]
+    if launch.blast:                                        # the last step ends at the blast zone, not past it
+        left, right, _, bottom = launch.blast
+        ways = [([(min(max(x, left), right), max(y, bottom)) for x, y in points] if ko else points, ko)
+                for points, ko in ways]
+    longest = max(len(points) for points, _ in ways)
+    where = np.array([points + points[-1:] * (longest - len(points)) for points, _ in ways])
+    dies = np.array([ko for _, ko in ways])
+    dies = dies[:-1] | dies[1:]                             # between two amounts of DI: the worse of them
+    marks = {}
+    for frame in range(1, longest):
+        lines, run = [], []
+        for points, _ in ways + [((), False)]:              # a gap where they have landed or are gone
+            if frame < len(points):
+                run.append(points[frame])
+            else:
+                lines, run = lines + [run[:-1:4] + run[-1:]] * (len(run) > 1), []       # smooth enough to thin out
+        marks[frame] = lines
+    return Area(_outline(where, ~dies), _outline(where, dies), marks)
+
+
+def _outline(where, use):
+    """Outlines around the strips between neighbouring paths, for the strips in `use`."""
+    if not use.any():
+        return []
+    low = where.min((0, 1)) - 1
+    scale = 1000 / max((where.max((0, 1)) + 1 - low).max(), 50)             # pixels per unit
+    at = (where - low) * scale
+    picture = np.zeros((int(at[..., 1].max() + scale) + 1, int(at[..., 0].max() + scale) + 1), np.uint8)
+    at = np.rint(at).astype(np.int32)
+    a, b, c, d = at[:-1, :-1][use], at[1:, :-1][use], at[1:, 1:][use], at[:-1, 1:][use]
+    for corners in (np.stack([a, b, c], 2), np.stack([a, c, d], 2)):        # triangles: a strip may be twisted
+        for triangle in corners.reshape(-1, 3, 2):
+            cv2.fillConvexPoly(picture, triangle, 255)
+    out = []
+    for line in cv2.findContours(picture, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)[0]:
+        line = line[:, 0].astype(np.float32)
+        if len(line) < 12:
+            continue
+        line = sum(np.roll(line, k, 0) for k in range(-2, 3)) / 5           # smooth off the pixels
+        line = cv2.approxPolyDP(line[:, None], 0.3, True)[:, 0]
+        out.append((line / scale + low).tolist())
     return out

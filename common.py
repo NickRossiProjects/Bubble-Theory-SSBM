@@ -6,12 +6,12 @@ import bubble
 import moves
 import reach
 
-VERSION = "33.51"                     # see CHANGELOG.md
+VERSION = "33.58"                     # see CHANGELOG.md
 
 # The earliest frames in --contrast high when several characters are on screen.
 EARLY_COLOURS = {1: (255, 70, 200), 2: (40, 225, 240), 3: (255, 125, 20), 4: (190, 245, 50)}
 # No DI, the two strongest DI choices, the stick as held now, and the path once DI is done.
-DI_COLOURS = {"none": (255, 255, 255), "max": (0, 230, 255), "stick": (255, 240, 0),
+DI_COLOURS = {"none": (255, 255, 255), "max": (150, 154, 164), "stick": (255, 240, 0),
               "path": (255, 90, 200),                  # pink
               "ko": (255, 30, 30)}                     # red: ends past a blast zone
 # The path flown is coloured by the stun left: violet as it runs out, pink, then yellow for plenty.
@@ -56,6 +56,9 @@ def add_arguments(ap):
     ap.add_argument("--react-first", type=int, default=bubble.QUICK, help="a quick reaction in frames (default 15)")
     ap.add_argument("--bubble", choices=("habits", "style", "time"), default="habits",
                     help="what it shows: your spacing habits, how you bring your attacks, or the distance needed to react")
+    ap.add_argument("--no-radius", dest="radius", action="store_false", help="do not write the radius on the bubble's rings")
+    ap.add_argument("--no-matchups", dest="matchups", action="store_false",
+                    help="spacing habits: the same rings against everyone, even with enough games of a matchup")
     ap.add_argument("--ports", type=int, nargs="+", choices=(1, 2, 3, 4), default=[1, 2, 3, 4],
                     help="ports to draw, e.g. --ports 1 2 (default: all)")
     ap.add_argument("--disable", nargs="+", default=[], metavar="OPTION",
@@ -70,6 +73,8 @@ def add_arguments(ap):
                     help="draw the predicted path of characters in hitstun (also while paused)")
     ap.add_argument("--di-ports", type=int, nargs="+", choices=(1, 2, 3, 4), default=[1, 2, 3, 4],
                     help="whose DI lines to draw (default: all)")
+    ap.add_argument("--di-range", action="store_true",
+                    help="with --di-lines: also show everywhere that DI could take them")
     ap.add_argument("--di-step", type=int, default=5,
                     help="mark and number DI lines every this many frames of flight, 0 for none")
     ap.add_argument("--disable-moves", nargs="+", default=[], metavar="MOVE",

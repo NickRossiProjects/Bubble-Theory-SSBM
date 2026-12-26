@@ -347,6 +347,7 @@ class Bubble:
         self.threats = {}
         self.size, self.eased = None, None      # the bubble as drawn, and when it last moved
         self.bubble = None                      # (inner outline, outer outline, state)
+        self.sizes = []                         # labels of the rings: (which, x, y, radius)
         self.notes, self.said = [], None        # lines of text, and the last response shown
         self.were = {}                          # port -> action last seen
         self.me = None                          # where to put it
@@ -369,6 +370,7 @@ class Bubble:
         now, a = time.monotonic(), self.args
         passed = 1 / 60 if self.eased is None else now - self.eased
         self.eased, self.bubble, self.notes, self.flash, self.mix = now, None, [], None, None
+        self.sizes = []
         if self.wanted() != self.player:             # changed in the settings window
             self.load()
             self.style.reset()
@@ -402,6 +404,7 @@ class Bubble:
         spot = others[port].position.x, others[port].position.y + bubble.CHEST
         inside = [shape is not None and bubble.contains(shape, spot) for shape in (quick, typical)]
         self.bubble = quick, typical, inside.index(True) if any(inside) else 2
+        self.sizes = [(i, *bubble.spot_on(r, me, spot)) for i, r in enumerate(self.size) if r.max() > bubble.GONE]
 
     def follow_style(self, me, others, now, count):
         """How I bring my attacks: a label on each, and this game's mix next to my usual one."""
@@ -416,8 +419,12 @@ class Bubble:
 
     def follow_habits(self, habits, me, others, port, now):
         """Rings at my own distances, with what I usually do and how I usually respond."""
+        which = None
+        if port is not None and self.args.matchups:
+            habits, which = bubble.against(habits, others[port].character)
         lines = habits["commit"], habits.get("mixed")
         rings = [line and bubble.ring(line, me) for line in lines]
+        self.sizes = [(i, *bubble.spot_on(np.full(len(bubble.RAYS), float(line)), me)) for i, line in enumerate(lines) if line]
         if port is None:                             # nobody to measure to, e.g. between stocks
             self.bubble, self.said, self.were = (*rings, None), None, {}
             return
@@ -427,6 +434,8 @@ class Bubble:
         state = next((i for i, line in enumerate(lines) if line and away < line), 2)
         self.bubble = *rings, state
         self.notes = [f"{away:.0f} units, usually: {bubble.usually(habits, away)}"]
+        if which:
+            self.notes.append(which)
         for key, p in others.items():
             if key == port and key in self.were:
                 kind = bubble.option(p, self.were[key], me)
@@ -456,6 +465,9 @@ class Source:
         self.ready = collections.deque()        # heatmaps for frames that are not drawn yet: (frame, heatmap)
         self.checking = None                    # the follow-up check being worked out
         self.falling = {}                       # projectile -> (time, speed, gravity)
+        self.areas = []                         # where DI could take them: [(di.area(), whether it is still open, lift)]
+        self.lifts = {}                         # how far above their feet to draw it: {port: units}
+        self.hits = {}                          # the last reading in hitlag: {port: (launch, frame, area once released)}
         self.lines = []                         # DI paths: [(kind, world points, frames of hitstun)]
         self.marks = []                         # (position, collision box) in hitstun
         self.learner = learn.Learner()          # fills gaps in the hitbox data from the game
@@ -542,6 +554,30 @@ class Source:
                 common.detail(a), a.display, "all" if a.display == "bubble" else a.region, frozenset(a.ports),
                 tuple((b, b.port(), b.spans()) for b in (self.one, self.two)
                       if b.port() and b.kind == "time"))
+
+    def ranges(self, launches, count):
+        """Everywhere DI could take each of them. It stays until the stun is over, to compare with where they went."""
+        out = []
+        for port in set(self.hits) - set(launches):
+            del self.hits[port]                            # they can act again
+        for port, launch in launches.items():
+            if launch is None:
+                self.hits.pop(port, None)
+            elif launch.hitlag > 0:
+                self.hits[port] = launch, count, None
+                if port in self.args.di_ports:
+                    out.append((di.area(launch), True, self.lifts[port]))
+            elif port in self.hits:
+                hit, since, area = self.hits[port]
+                if not 0 <= count - since <= hit.hitstun + 5:      # the replay jumped
+                    del self.hits[port]
+                    continue
+                if area is None:
+                    area = di.area(di.released(hit))
+                    self.hits[port] = hit, since, area
+                if port in self.args.di_ports:
+                    out.append((area, False, self.lifts[port]))
+        return [shown for shown in out if shown[0]]
 
     def note_contacts(self, players):
         """Remember which hit of a move has connected, so it is not counted as its own follow-up."""
@@ -672,8 +708,8 @@ class Source:
             self.history.clear()
             self.ready.clear()
             self.before = None
-            self.drawn, self.job, self.checking, self.lines, self.marks = [], None, None, [], []
-            self.stuns, self.verdicts = [], {}
+            self.drawn, self.job, self.checking, self.lines, self.marks, self.areas = [], None, None, [], [], []
+            self.stuns, self.verdicts, self.hits, self.lifts = [], {}, {}, {}
             self.trail.reset()
             self.one.clear()
             self.two.clear()
@@ -684,9 +720,16 @@ class Source:
         cam, players, launches, _, count = self.delayed(now, time.monotonic())
         if not (self.args.trail or self.args.di_lines):
             self.trail.reset()
-        flying = [l for port, l in launches.items() if self.args.di_lines and port in self.args.di_ports]
-        self.lines = [(*line, launch.hitstun) for launch in flying for line in di.paths(launch)]
-        self.marks = [((l.x, l.y), di.box(l)) for l in flying]
+        flying = [(port, l) for port, l in launches.items() if self.args.di_lines and port in self.args.di_ports]
+        # Without the paths of the strongest DI (the second and third): the area shows those, and all between them.
+        # All of it is worked out for the point the game moves, at their feet, and drawn through the middle of the body.
+        # How far up that is stays the same for as long as they are stunned: the body turns, which would shake the lines.
+        self.lifts = {port: self.lifts.get(port, di.middle(l)) for port, l in launches.items()}
+        flying = [(l, self.lifts[port]) for port, l in flying]
+        self.lines = [(kind, [(x, y + up) for x, y in points], l.hitstun) for l, up in flying
+                      for k, (kind, points) in enumerate(di.paths(l)) if k not in (1, 2)]
+        self.areas = self.ranges(launches, count) if self.args.di_range and self.args.di_lines else []
+        self.marks = [((l.x, l.y + up), di.box(l)) for l, up in flying]
         self.stuns = []
         if self.args.stun or self.args.combo:
             for key, p, _, _, _, shield in players:
@@ -748,7 +791,7 @@ def make_widget(source, args, pid=None):
                 self.frame = source.next()
             except RuntimeError:
                 self.game_closed = True
-                QtWidgets.QApplication.quit()
+                QtWidgets.QApplication.exit()          # quit() would close the settings window too
             # The game is read more often than it moves on, and drawing the same picture again takes time
             # from working out the next one. A few times a second anyway, for what fades or moves by itself.
             now, view = time.monotonic(), (source.view, source.drawn, self.frame is None)
@@ -852,8 +895,24 @@ def make_widget(source, args, pid=None):
                     for tint, thick in (((0, 0, 0, 150), 5), (colours[i], 2 + 2 * (state == i))):
                         painter.setPen(QtGui.QPen(QtGui.QColor(*tint), thick, line))
                         painter.drawPath(paths[i])
-            place = lambda points: [QtCore.QPointF(*c) for c in project(
-                cam, [(px, py, 0) for px, py in points], camera_aspect) * (pw, ph) + (x, y)]
+            place = lambda points, up=0.0: [QtCore.QPointF(*c) for c in project(
+                cam, [(px, py + up, 0) for px, py in points], camera_aspect) * (pw, ph) + (x, y)]
+            for b in showing if args.radius else ():
+                for i, at_x, at_y, size in b.sizes:            # on the ring itself, kept inside the picture
+                    font = QtGui.QFont(painter.font())
+                    font.setBold(True)
+                    font.setPixelSize(max(12, int(ph * 0.024)))
+                    text = QtGui.QPainterPath()
+                    text.addText(0, 0, font, f"{size:.0f} units")
+                    box, (at,) = text.boundingRect(), place([(at_x, at_y)])
+                    text.translate(at - box.center())
+                    box = text.boundingRect().adjusted(-4, -4, 4, 4)
+                    text.translate(max(x - box.left(), 0) + min(x + pw - box.right(), 0),
+                                   max(y - box.top(), 0) + min(y + ph - box.bottom(), 0))
+                    tint = bubble.COLOURS[i] if len(showing) == 1 else common.PORT_COLOURS[b.port()]
+                    painter.strokePath(text, QtGui.QPen(QtGui.QColor(0, 0, 0), 5, QtCore.Qt.SolidLine,
+                                                        QtCore.Qt.RoundCap, QtCore.Qt.RoundJoin))
+                    painter.fillPath(text, QtGui.QColor(*(round(c + (255 - c) * .35) for c in tint)))
 
             def graded(line, kind, left):
                 """A line whose colour follows the stun left at each point."""
@@ -894,15 +953,16 @@ def make_widget(source, args, pid=None):
                 painter.strokePath(text, QtGui.QPen(QtGui.QColor(0, 0, 0), 4))
                 painter.fillPath(text, QtGui.QColor(255, 255, 255))
 
+            body = lambda combo_: trail.BODY if combo_ is None or combo_.lift is None else combo_.lift
             for done in kept:
                 for hit in done.hits:           # where they really went, over where no DI would have led
                     if args.trail_no_di and len(hit.plain) > 1:
-                        line = QtGui.QPolygonF(place(hit.plain))
+                        line = QtGui.QPolygonF(place(hit.plain, body(done)))
                         painter.setPen(QtGui.QPen(QtGui.QColor(*common.DI_COLOURS["none"], 110), 1.5, QtCore.Qt.DashLine))
                         painter.drawPolyline(line)
                     if len(hit.path) > 1:
                         full = hit.length or next((v for v in hit.left if v), 0)      # still in hitlag
-                        graded(place(hit.path), "path", [full if v is None else v for v in hit.left])
+                        graded(place(hit.path, body(done)), "path", [full if v is None else v for v in hit.left])
                 final, taken = {hit.number: hit for hit in done.hits}, []      # a drill's last kick decides
                 for hit in done.hits:
                     tint = QtGui.QColor(*common.PORT_COLOURS[hit.port])
@@ -916,7 +976,7 @@ def make_widget(source, args, pid=None):
                         painter.drawEllipse(middle, size, size)
                     painter.setBrush(QtGui.QColor(255, 255, 255))
                     painter.setPen(QtGui.QPen(QtGui.QColor(0, 0, 0), 2))
-                    dot, = place(hit.path[:1])
+                    dot, = place(hit.path[:1], body(done))
                     painter.drawEllipse(dot, 4, 4)
                     painter.setBrush(QtCore.Qt.NoBrush)
                     if hit is final[hit.number]:
@@ -925,6 +985,27 @@ def make_widget(source, args, pid=None):
                             stick_gate(dot, hit)
                             words += f", {trail.di_words(hit)}"
                         tag(dot, words, taken)
+            for area, still, up in source.areas:
+                strong = 1 if still else 0.6               # their DI is decided: fainter, under the path they took
+                curves = [line for frame in di.ticks([0, *area.marks], args.di_step) for line in area.marks[frame]]
+                parts = [*area.safe, *area.ko, *curves]
+                flat, at = place([point for part in parts for point in part], up), 0      # all at once is much quicker
+                shapes = QtGui.QPainterPath(), QtGui.QPainterPath(), QtGui.QPainterPath()
+                for i, part in enumerate(parts):
+                    which = 0 if i < len(area.safe) else 1 if i < len(area.safe) + len(area.ko) else 2
+                    shapes[which].addPolygon(QtGui.QPolygonF(flat[at:at + len(part)]))
+                    if which < 2:                          # odd-even, so that a hole stays one
+                        shapes[which].closeSubpath()
+                    at += len(part)
+                # Gray stands for no port. The fill shows on dark stages, its darker edge on light ones.
+                for shape, kind, fill, edge in zip(shapes, ("max", "ko"), (100, 70), ((62, 66, 78), common.DI_COLOURS["ko"])):
+                    if not shape.isEmpty():
+                        painter.setPen(QtGui.QPen(QtGui.QColor(*edge, int(200 * strong)), 1))
+                        painter.setBrush(QtGui.QColor(*common.DI_COLOURS[kind], int(fill * strong)))
+                        painter.drawPath(shape)
+                painter.setBrush(QtCore.Qt.NoBrush)
+                painter.setPen(QtGui.QPen(QtGui.QColor(235, 238, 245, int(150 * strong)), 1))
+                painter.drawPath(shapes[2])
             for kind, points, stun in source.lines:
                 line, left = place(points), [max(stun - i, 0) for i in range(len(points))]
                 graded(line, kind, left)
@@ -944,7 +1025,7 @@ def make_widget(source, args, pid=None):
                     painter.drawText(text + QtCore.QPointF(1, 1), str(i))
                     painter.setPen(QtGui.QColor(*common.DI_COLOURS[kind]))
                     painter.drawText(text, str(i))
-            for spot, ecb in source.marks:      # on top: the ECB and the point DI moves
+            for spot, ecb in source.marks:      # on top: the ECB, and where the lines start
                 world = [(px, py, 0) for px, py in ecb + [spot]]
                 flat = project(cam, world, camera_aspect) * (pw, ph) + (x, y)
                 *corner, dot = [QtCore.QPointF(*c) for c in flat]
@@ -960,7 +1041,7 @@ def make_widget(source, args, pid=None):
                 shown = [hit for done in kept for hit in done.hits]
                 for hit in source.trail.latest(args.di_ports):
                     if hit.stick is not None and hit not in shown:
-                        dot, = place(hit.path[:1])
+                        dot, = place(hit.path[:1], body(hit.combo))
                         stick_gate(dot, hit)
                         tag(dot, trail.di_words(hit), [])
             def sign(player, rows):
@@ -1199,21 +1280,31 @@ def main():
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
     app.setWindowIcon(QtGui.QIcon(os.path.join(os.path.dirname(os.path.abspath(__file__)), "packaging", "overlay.png")))
     app.setQuitOnLastWindowClosed(False)       # its windows close and open again between games
-    title, again = f"Bubble Theory v{common.VERSION}", False
-    while True:                                # the settings stay as they were from one game to the next
-        found = waiting.wait_for_game(connect, title, at_once=not again)
-        if not found:
-            break
-        pid, game = found
-        try:
-            again = run(game, args, pid)
-        except KeyboardInterrupt:
-            again = False
-        finally:
-            unhook()
-        if not again:
-            break
-        print("The game closed. Waiting for the next one.")
+    title, again, controls = f"Bubble Theory v{common.VERSION}", False, None
+    try:
+        while True:                            # the settings, and their window, stay from one game to the next
+            found = (waiting.wait_for_next(connect, controls) if again and controls else
+                     waiting.wait_for_game(connect, title, at_once=not again))
+            if not found:
+                break
+            if not args.no_panel and controls is None:
+                controls = panel.make_panel(args, app.exit)
+                controls.show()
+            pid, game = found
+            try:
+                again = run(game, args, pid)
+            except KeyboardInterrupt:
+                again = False
+            finally:
+                unhook()
+            if not again:
+                break
+            print("The game closed. Waiting for the next one.")
+    finally:
+        if controls:
+            import shiboken6
+            controls.hide()
+            shiboken6.delete(controls)         # on this thread, not whichever cleans up first
     print("Closed.")
 
 
@@ -1231,29 +1322,21 @@ def run(game, args, pid):
     widget = make_widget(source, args, pid)
     widget.show()
     widget.follow()
-    controls = None
-    if not args.no_panel:
-        controls = panel.make_panel(args, app.quit)
-        controls.show()
     for interval, fn in ((8, widget.tick), (300, widget.follow)):
         timer = QtCore.QTimer(widget)
         timer.setTimerType(QtCore.Qt.PreciseTimer)
         timer.timeout.connect(fn)
         timer.start(interval)
     # Ask Qt to stop on Ctrl+C. The frequent timer above lets Python notice the signal.
-    previous = signal.signal(signal.SIGINT, lambda *_: app.quit())
+    previous = signal.signal(signal.SIGINT, lambda *_: app.exit())
     try:
         app.exec()
     finally:
         signal.signal(signal.SIGINT, previous)
         widget.close()
-        if controls:
-            controls.hide()
         source.close()
         closed = widget.game_closed
-        for window in (widget, controls):      # on this thread, not whichever cleans up first
-            if window:
-                shiboken6.delete(window)
+        shiboken6.delete(widget)               # on this thread, not whichever cleans up first
     return closed
 
 

@@ -49,7 +49,8 @@ A bubble around you, sized by how you really play. It needs the
 | **Spacing Habits** | red: you mostly attack or grab | amber: mixed | you mostly move |
 | **Reaction Time** | red: too close to react to | amber: only a quick reaction is in time | time to react |
 
-- **Spacing Habits** also says what you usually do at that distance, and how you usually respond. It describes your habits
+- **Spacing Habits** has separate rings for each matchup you have at least 10 games of, and says which it is using.
+  Otherwise they come from all your games. It also says what you usually do at that distance, and how you usually respond. It describes your habits
   in neutral, not what is right.
 - **Play Style** has no ring. It labels each attack in neutral, and shows this game's mix with a white tick at the usual
   share. *Walling*: from range, holding ground or backing off. *Running In*: moving towards them. *Up Close*: already near.
@@ -59,6 +60,9 @@ A bubble around you, sized by how you really play. It needs the
   out, because it does not stun. It uses the same reaction times for everyone: 15 frames for a quick one and 20 for a typical
   one. You can change both.
 
+The number on each ring is its distance from you in game units. *Reaction Time* is not a circle, so there it is the
+distance on the opponent's side. **Show Radius** turns the numbers off.
+
 To show someone else, run the Analyzer with their connect code and pick them under **Player**. Set a port under
 **Second Player** for two bubbles at once.
 
@@ -67,12 +71,20 @@ To show someone else, run the Analyzer with their connect code and pick them und
 Shown while a character is in hitstun. Pause during hitlag to see every option:
 
 - **White:** no DI
-- **Cyan:** the strongest DI either way
 - **Yellow:** the stick as it is held now
 - **Red:** crosses a blast zone
+- **Gray area**, with **Show Full DI Range** on: everywhere they could be, over all DI. The faint curves are where they could
+  be on the same frame. The part that is red crosses a blast zone. It stays, fainter, until the stun is over, to compare
+  with where they went
+
+The lines run through the middle of the green diamond (their collision box), at the height it had when they were first hit.
+What KOs is worked out from the point the game uses, at their feet.
 
 After hitlag there is one line, coloured by the stun left: yellow for 30 frames or more, pink around 15, violet as it
 runs out. The small stick shows the DI they used. *DI 100%* bent the launch as far as possible, *DI 0%* did nothing.
+
+**Leave True Combos on Screen:** keeps the path, moves and DI of a real combo where it happened on the stage, for 1 second or as
+long as you set. *Until Next* keeps it until the next combo.
 
 ## Stun and combos
 
@@ -87,9 +99,6 @@ runs out. The small stick shows the DI they used. *DI 100%* bent the launch as f
   | not true, 3f late | the fastest option is 3 frames too slow |
   | out of reach | nothing gets there, or not within 10 frames of the stun ending |
   | no gap | the same, on shield |
-
-- **Leave True Combos on Screen:** keeps the path, moves and DI of a real combo where it happened on the stage, for 1 second or as
-  long as you set. *Until Next* keeps it until the next combo.
 
 "True" means possible with perfect play. SDI, platforms and walls are not predicted. Only moves ticked under
 **Moves Counted** are considered: untick **Neutral Special** to ignore Fox's laser.

@@ -2,6 +2,18 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.58** "Leave True Combos on Screen" and its settings are under DI Lines. "Show Full DI Range" starts switched off.
+  The heatmap's "Show" is now called "Outline/Fill".
+- **v33.57** The DI area is gray instead of blue, so that it is not taken for port 2 and only the red of a KO stands out.
+- **v33.56** DI lines, the DI area and combo paths run through the middle of the body instead of the feet. What KOs is still
+  worked out from the point the game itself uses.
+- **v33.55** The DI area stays, fainter, until the stun is over, with the path they took on top.
+- **v33.54** The DI still possible during hitlag is shown as an area, red where it would KO, instead of two blue lines. "Show Full DI
+  Range" turns it off.
+- **v33.53** The settings window stays open where you put it when a replay or game ends and the next one starts. Nothing pops
+  up in between. Each ring of the player bubble has its radius written on it; "Show Radius" turns that off.
+- **v33.52** Spacing Habits: separate rings for each matchup with 10 or more games. Run the SLP Analyzer (1.16 or later) once
+  more to get them. "Separate Rings for Each Matchup" turns it off.
 - **v33.51** Outlines are smooth at 11 and 12 frames ahead too, without making it slower.
 - **v33.50** Less jitter: what is drawn follows the game's own frame count instead of the clock, and each heatmap is worked
   out ahead and shown together with the frame it belongs to. The delay itself is the same as before.

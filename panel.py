@@ -110,6 +110,18 @@ def make_panel(args, on_close):
     # -- player bubble ---------------------------------------------------------
     ring = group("Player Bubble", "bubble_group")
     choice("Shows", "bubble", (("Spacing Habits", "habits"), ("Play Style", "style"), ("Reaction Time", "time")), ring)
+    matchups = QtWidgets.QCheckBox("Separate Rings for Each Matchup")
+    matchups.setObjectName("matchups")
+    matchups.setToolTip("Needs 10 games against that character. Otherwise the rings are from all your games")
+    matchups.setChecked(args.matchups)
+    matchups.toggled.connect(lambda v: setattr(args, "matchups", v))
+    ring.addRow(matchups)
+    radius = QtWidgets.QCheckBox("Show Radius")
+    radius.setObjectName("radius")
+    radius.setToolTip("How far each ring is from you, in game units. For Reaction Time: on the opponent's side")
+    radius.setChecked(args.radius)
+    radius.toggled.connect(lambda v: setattr(args, "radius", v))
+    ring.addRow(radius)
     number("Quick Reaction (Frames)", "react_first", 1, 60, form=ring)       # the same for both players
     number("Typical Reaction (Frames)", "react", 1, 60, form=ring)
     names = [("Me" if k == bubble.ME else k, k) for k in bubble.players()]
@@ -154,7 +166,7 @@ def make_panel(args, on_close):
     content.findChild(QtWidgets.QComboBox, "contrast").setToolTip(
         "Border-High: like High, with a bright and black edge that stands out on any stage")
 
-    choice("Show", "show", (("Fill", "fill"), ("Outline", "outline"), ("Both", "both")), heat)
+    choice("Outline/Fill", "show", (("Fill", "fill"), ("Outline", "outline"), ("Both", "both")), heat)
     attacks = QtWidgets.QComboBox()
     attacks.setObjectName("attacks")
     for label, value in (("Both", "both"), ("Hitboxes", "hitboxes"), ("Grabs", "grabs")):
@@ -182,7 +194,33 @@ def make_panel(args, on_close):
     lines.toggled.connect(lambda v: setattr(args, "di_lines", v))
     di_group.addRow(lines)
     port_ticks("di_ports", "di_port", di_group)
+    full = QtWidgets.QCheckBox("Show Full DI Range")
+    full.setObjectName("di_range")
+    full.setToolTip("Everywhere DI could take them, until the stun is over. Red where it would KO")
+    full.setChecked(args.di_range)
+    full.toggled.connect(lambda v: setattr(args, "di_range", v))
+    di_group.addRow(full)
     number("Mark Every (Frames)", "di_step", 0, 60, form=di_group)
+
+    tick = QtWidgets.QCheckBox("Leave True Combos on Screen")
+    tick.setObjectName("trail")
+    tick.setChecked(args.trail)
+    tick.toggled.connect(lambda v: setattr(args, "trail", v))
+    di_group.addRow(tick)
+    number("Keep For (Seconds)", "trail_keep", 0.0, 600.0, 0.5, form=di_group)
+    keep = content.findChild(QtWidgets.QDoubleSpinBox, "trail_keep")
+    keep.setDecimals(1)
+    keep.setSpecialValueText("Until Next")
+    extras = []
+    for name, text in (("trail_hitboxes", "Show Successful Hitboxes"),
+                       ("trail_alone", "Hide the Heatmap While a Combo Is Shown"),
+                       ("trail_no_di", "Show Trajectory for No DI")):
+        tick = QtWidgets.QCheckBox(text)
+        tick.setObjectName(name)
+        tick.setChecked(getattr(args, name))
+        tick.toggled.connect(lambda v, name=name: setattr(args, name, v))
+        di_group.addRow(tick)
+        extras.append(tick)
 
     # -- stun --------------------------------------------------------------------
     stunned = group("Stun and Combos", "stun_group")
@@ -196,26 +234,6 @@ def make_panel(args, on_close):
     note.setObjectName("combo_note")
     note.setWordWrap(True)
     stunned.addRow(note)
-
-    tick = QtWidgets.QCheckBox("Leave True Combos on Screen")
-    tick.setObjectName("trail")
-    tick.setChecked(args.trail)
-    tick.toggled.connect(lambda v: setattr(args, "trail", v))
-    stunned.addRow(tick)
-    number("Keep For (Seconds)", "trail_keep", 0.0, 600.0, 0.5, form=stunned)
-    keep = content.findChild(QtWidgets.QDoubleSpinBox, "trail_keep")
-    keep.setDecimals(1)
-    keep.setSpecialValueText("Until Next")
-    extras = []
-    for name, text in (("trail_hitboxes", "Show Successful Hitboxes"),
-                       ("trail_alone", "Hide the Heatmap While a Combo Is Shown"),
-                       ("trail_no_di", "Show Trajectory for No DI")):
-        tick = QtWidgets.QCheckBox(text)
-        tick.setObjectName(name)
-        tick.setChecked(getattr(args, name))
-        tick.toggled.connect(lambda v, name=name: setattr(args, name, v))
-        stunned.addRow(tick)
-        extras.append(tick)
 
     # -- picture -----------------------------------------------------------------
     picture = group("Picture", "picture_group")
@@ -364,7 +382,9 @@ def make_panel(args, on_close):
         named(QtWidgets.QGroupBox, "counted_group").setVisible(args.display != "bubble" or timed or args.combo)
         stunned.setRowVisible(note, args.combo)
         for row in (keep, *extras):
-            stunned.setRowVisible(row, args.trail)
+            di_group.setRowVisible(row, args.trail)
+        ring.setRowVisible(matchups, args.bubble == "habits")
+        ring.setRowVisible(radius, args.bubble != "style")
         for name in ("react", "react_first"):
             ring.setRowVisible(named(QtWidgets.QSpinBox, name), timed)
         # Reaction time is the same for everyone, so whose data to use does not matter there.

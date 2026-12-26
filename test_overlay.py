@@ -472,9 +472,9 @@ def test_di_lines_are_drawn_only_when_enabled():
         img = QtGui.QImage(640, 480, QtGui.QImage.Format_ARGB32)
         img.fill(0)
         w.render(img, QtCore.QPoint(), QtGui.QRegion(), QtWidgets.QWidget.RenderFlag(0))
-        cyan = sum(QtGui.QColor(img.pixel(i, j)).getRgb()[:3] == (0, 230, 255)
+        white = sum(QtGui.QColor(img.pixel(i, j)).getRgb()[:3] == (255, 255, 255)
                    for i in range(0, 640) for j in range(0, 480))
-        assert bool(source.lines) is expected and (cyan > 20) is expected
+        assert bool(source.lines) is expected and (white > 20) is expected
         assert bool(source.marks) is expected
 
 
@@ -499,6 +499,129 @@ def test_lines_that_ko_are_marked():
     hit = launch._replace(blast=(-200.0, 50.0, 500.0, -100.0), hitlag=5.0)
     out = di.paths(hit)
     assert [k for k, _ in out].count("ko") in (1, 2)
+
+
+def inside(outlines, x, y):
+    import cv2
+    return any(cv2.pointPolygonTest(np.float32(o), (float(x), float(y)), True) > -0.3 for o in outlines)
+
+
+def test_di_area_holds_every_choice():
+    launch = launched(5.0).launch(1)
+    area = di.area(launch)
+    assert area.ko == [] and area is di.area(launch._replace(stick_x=1.0, hitlag=2.0))      # worked out once per hit
+    assert di.area(launch._replace(hitlag=0.0)) is None and di.area(launch._replace(kbx=0.0, kby=0.0)) is None
+    rng, size = np.random.default_rng(2), np.hypot(launch.kbx, launch.kby)
+    for angle in rng.uniform(0, 2 * np.pi, 40):
+        kb = di.influence(launch.kbx, launch.kby, np.cos(angle), np.sin(angle), launch.di_degrees)
+        points = di.fly(launch, *kb)
+        assert all(inside(area.safe, *p) for p in points)
+        for frame in (5, 20):                                                    # and the curves go through them
+            line = np.array(area.marks[frame][0])
+            assert np.hypot(*(line - points[frame]).T).min() < 2 * size
+    for turn in (-24, 24):                                                       # more than DI can do
+        a = np.arctan2(launch.kby, launch.kbx) + np.radians(turn)
+        assert not inside(area.safe, *di.fly(launch, size * np.cos(a), size * np.sin(a))[6])
+
+
+def test_di_area_is_red_where_it_kos():
+    launch = launched(5.0).launch(1)._replace(blast=(-200.0, 38.0, 500.0, -100.0))
+    area = di.area(launch)
+    assert area.safe and area.ko
+    size, base = np.hypot(launch.kbx, launch.kby), np.arctan2(launch.kby, launch.kbx)
+    seen = set()
+    for turn in np.arange(-17.5, 18):
+        a = base + np.radians(turn)
+        points, ko = di.trace(launch, size * np.cos(a), size * np.sin(a))
+        seen.add(ko)
+        assert not ko or inside(area.ko, *points[len(points) // 2])
+    assert seen == {True, False}
+    assert max(x for o in area.ko for x, _ in o) < 38.5                          # it stops at the blast zone
+
+
+def test_combo_settings_sit_with_the_di_lines():
+    from PySide6 import QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    w = panel.make_panel(overlay.parse([]), lambda: None)
+    di_group, stun_group = (w.findChild(QtWidgets.QGroupBox, name) for name in ("di_group", "stun_group"))
+    for name in ("di_lines", "di_range", "trail", "trail_keep", "trail_hitboxes", "trail_alone", "trail_no_di"):
+        assert di_group.isAncestorOf(w.findChild(QtWidgets.QWidget, name))
+    assert stun_group.isAncestorOf(w.findChild(QtWidgets.QWidget, "combo"))
+    assert not w.findChild(QtWidgets.QCheckBox, "di_range").isChecked() and app
+
+
+def test_full_di_range_can_be_switched_off():
+    from PySide6 import QtCore, QtGui, QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    source = overlay.Source(launched(5.0), overlay.parse(["--di-lines", "--di-range", "--alpha", "0", "--delay", "0"]))
+    w = overlay.make_widget(source, source.args)
+    w.resize(640, 480)
+    kinds, filled = [], []
+    for source.args.di_range in (True, False):
+        w.frame = source.next()
+        kinds.append([k for k, *_ in source.lines])
+        img = QtGui.QImage(640, 480, QtGui.QImage.Format_ARGB32)
+        img.fill(0)
+        w.render(img, QtCore.QPoint(), QtGui.QRegion(), QtWidgets.QWidget.RenderFlag(0))
+        filled.append((np.frombuffer(img.constBits(), np.uint8).reshape(480, 640, 4)[..., 3] == 100).sum())
+    assert kinds == [["none"], ["none"]] and filled[0] > 1000 > filled[1] and app
+
+
+def test_di_area_stays_until_the_stun_is_over(monkeypatch):
+    source = overlay.Source(launched(5.0, stick=(-0.7, 0.7)), overlay.parse(["--di-lines", "--di-range", "--delay", "0"]))
+    hit, frame, now = source.game.launch(1), [100], [None]
+    real = source.snapshot()
+    monkeypatch.setattr(source, "snapshot", lambda: (*real[:2], {1: now[0]} if now[0] else {}, {}, frame[0]))
+    source.steady = False
+
+    def step(launch, by=1):
+        frame[0] += by
+        now[0] = launch
+        source.next()
+        return source.areas
+    (area, still, _), = step(hit)
+    assert still and area is di.area(hit)
+    points = dict(di.paths(hit))["stick"]                                      # what they really do, ASDI included
+    flying = [hit._replace(hitlag=0.0, x=x, y=y, hitstun=30.0 - k) for k, (x, y) in enumerate(points[:29])]
+    for launch in flying:
+        (after, still, _), = step(launch)
+        assert not still and inside(after.safe, launch.x, launch.y)            # their path stays inside it
+    assert step(None) == [] and source.hits == {}                              # the stun is over
+    assert step(flying[3]) == []                                               # started watching in mid-air
+    step(hit)
+    (second, still, _), = step(hit._replace(kbx=-2.0))                            # hit again: the new one at once
+    assert still and second is di.area(hit._replace(kbx=-2.0))
+    step(flying[0])
+    assert step(flying[1], 500) == [] and source.hits == {}                    # the replay jumped
+    step(hit)
+    assert step(flying[0], -50) == []
+    step(hit)
+    source.args.di_range = False
+    assert step(flying[0]) == []
+
+
+def test_di_is_drawn_through_the_middle_of_the_body(monkeypatch):
+    source = overlay.Source(launched(5.0), overlay.parse(["--di-lines", "--di-range", "--delay", "0"]))
+    box = lambda top, bottom: ((0.0, top), (0.0, bottom), (3.0, 9.0), (-3.0, 9.0))
+    hit, now = source.game.launch(1)._replace(ecb=box(16.0, 2.0), blast=(-200.0, 38.0, 500.0, -100.0)), [None]
+    real = source.snapshot()
+    monkeypatch.setattr(source, "snapshot", lambda: (*real[:2], {1: now[0]} if now[0] else {}, {}, 100))
+    source.steady = False
+    now[0] = hit
+    source.next()
+    (area, _, up), = source.areas
+    assert up == 9 and source.marks[0][0] == (hit.x, hit.y + 9) and source.lines[0][1][0] == (hit.x, hit.y + 9)
+    plain = di.paths(hit)
+    assert [k for k, *_ in source.lines] == [k for k, _ in plain[:1] + plain[3:]]       # the same ones KO
+    assert area is di.area(hit)                                                     # worked out as before: only drawn higher
+    now[0] = hit._replace(hitlag=0.0, ecb=box(12.0, 4.0))                           # the body turns: the line keeps still
+    source.next()
+    assert source.lines[0][1][0] == (hit.x, hit.y + 9) and source.areas[0][2] == 9
+    now[0] = None
+    source.next()
+    now[0] = hit._replace(ecb=box(12.0, 4.0))
+    source.next()
+    assert source.areas[0][2] == 8 and source.marks[0][1] == di.box(now[0])
 
 
 def test_reads_blast_zone():

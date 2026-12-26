@@ -1,9 +1,14 @@
 """Your habits by spacing: what you choose at each distance, and what makes you change."""
+from collections import Counter
+
 import numpy as np
 
 from events import BAND, COMMITS, DECISIONS, MEASURES, OPTIONS, STEPS
 
 MIN_DECISIONS, MIN_EVENTS, DRAWS = 300, 60, 600
+# Rings of their own for a matchup: how many games that takes, and how many decisions per distance step the usual
+# habits count for. With this much of the usual mixed in, unseen games were described best.
+MIN_VERSUS, BLEND = 10, 50
 MID = (np.arange(STEPS) + .5) * BAND
 # Distance groups for responses: finer ones would leave too few examples of each option.
 GROUPS = ((0, 20), (20, 35), (35, 55), (55, 90))
@@ -32,8 +37,11 @@ def crossing(share, level):
     return float(MID[k] + BAND * (share[k] - level) / (share[k] - share[k + 1]))
 
 
-def decisions(games):
-    """Shares of each decision by distance, and the two lines the overlay draws."""
+def decisions(games, usual=None):
+    """Shares of each decision by distance, and the two lines the overlay draws.
+
+    usual: the result for all games, to lean on where `games`, one matchup, has little to say.
+    """
     counts = np.zeros((len(games), len(DECISIONS), STEPS))
     for g, game in enumerate(games):
         for step, kind in game["habits"]["mine"]:
@@ -43,10 +51,15 @@ def decisions(games):
         return None
     W = _weights(len(games))
     drawn = _smooth(np.tensordot(W, counts, 1))
+    if usual is not None:
+        lean = _smooth(usual["counts"])
+        drawn = drawn + BLEND * lean / np.maximum(lean.sum(0), 1e-9)
     every = np.maximum(drawn.sum(1), 1e-9)
     going = drawn[:, [DECISIONS.index(c) for c in COMMITS]].sum(1) / every
     enough = _smooth(total.sum(0)) >= 25                  # far distances are seldom seen
     last = len(enough) if enough.all() else int(np.argmin(enough))
+    if usual is not None:
+        last = usual["last"]
     lines = {}
     for name, level in (("commit", 1 / 2), ("mixed", 1 / 3)):
         found = [crossing(s[:last], level) for s in going]
@@ -56,6 +69,18 @@ def decisions(games):
     seconds = np.array([g["habits"]["time"] for g in games]).sum(0) / 60
     return {"counts": total, "seconds": seconds, "last": last, "lines": lines,
             "going": going[0], "low": np.percentile(going[1:], 2.5, 0), "high": np.percentile(going[1:], 97.5, 0)}
+
+
+def versus(games, usual):
+    """{opponent's character: (games, decisions as above)} for the matchups with enough games for their own lines."""
+    out = {}
+    for opp, n in Counter(g.get("opp") for g in games).most_common():
+        if opp is None or n < MIN_VERSUS:
+            continue
+        d = decisions([g for g in games if g["opp"] == opp], usual)
+        if d and "commit" in d["lines"]:
+            out[opp] = n, d
+    return out
 
 
 def responses(games):
@@ -113,11 +138,20 @@ def for_overlay(games):
     d = decisions(games)
     if d is None or "commit" not in d["lines"]:
         return None
+    return {**rings(d), "versus": {str(opp): {**rings(v, d), "games": n} for opp, (n, v) in versus(games, d).items()},
+            "responses": [[o, lo, hi, n, words(r)] for r in responses(games) for o, lo, hi, n, _ in [r]]}
+
+
+def rings(d, usual=None):
+    """The two lines, and the commonest decisions at each distance."""
     bands = []
     for k in range(d["last"]):
-        c = d["counts"][:, max(0, k - 1):k + 2].sum(1)
+        near = slice(max(0, k - 1), k + 2)
+        c = d["counts"][:, near].sum(1)
+        if usual is not None:
+            lean = usual["counts"][:, near].sum(1)
+            c = c + BLEND * lean / max(lean.sum(), 1e-9)
         top = np.argsort(-c)[:3]
         bands.append([[DECISIONS[t], round(float(c[t] / c.sum()), 2)] for t in top if c[t] >= 5])
     return {"step": BAND, "bands": bands, "commit": round(d["lines"]["commit"][0], 1),
-            "mixed": round(d["lines"]["mixed"][0], 1) if "mixed" in d["lines"] else None,
-            "responses": [[o, lo, hi, n, words(r)] for r in responses(games) for o, lo, hi, n, _ in [r]]}
+            "mixed": round(d["lines"]["mixed"][0], 1) if "mixed" in d["lines"] else None}

@@ -70,14 +70,22 @@ def test_stays_open_between_games(monkeypatch):
     unhooked, games, seen, before = [], [], [], set(app.topLevelWidgets())
     monkeypatch.setitem(sys.modules, "dolphin_memory_engine", types.SimpleNamespace(un_hook=lambda: unhooked.append(1)))
     monkeypatch.setattr(overlay.sys, "argv", ["overlay.py", "--rect", "0,0,640,480"])
-    real_wait = waiting.wait_for_game
-    monkeypatch.setattr(waiting, "wait_for_game", lambda c, t, at_once=True: real_wait(c, t, 10, at_once))
+    real_wait, spots, windows = waiting.wait_for_next, [], []
+    monkeypatch.setattr(waiting, "wait_for_next", lambda c, w: real_wait(c, w, 10))
 
     def connect():
         game = fake()
         games.append(game)
         settings = lambda: next(w for w in app.topLevelWidgets() if "Settings" in w.windowTitle() and w not in before)
         box = lambda: settings().findChild(QtWidgets.QSpinBox, "window")
+        def look():
+            window = settings()
+            windows.append(window)
+            spots.append((window.pos().x(), window.pos().y(), window.isVisible(), window.windowTitle(),
+                          window.findChild(QtWidgets.QToolButton, "sizing_head").isChecked()))
+            window.move(123, 45)                                             # put aside, with a section opened
+            window.findChild(QtWidgets.QToolButton, "sizing_head").setChecked(True)
+        QtCore.QTimer.singleShot(100, look)
         if len(games) < 3:
             def leave():
                 seen.append(box().value())
@@ -91,6 +99,8 @@ def test_stays_open_between_games(monkeypatch):
     overlay.main()
     assert seen == [7, 12, 17] and len(games) == len(unhooked) == 3
     assert set(app.topLevelWidgets()) <= before
+    assert windows[0] is windows[1] is windows[2] and spots[0][4] is False           # one window all along
+    assert spots[1] == spots[2] == (123, 45, True, f"Bubble Theory v{overlay.common.VERSION} Settings", True)
 
 
 def test_quit_while_waiting_for_the_next_game(monkeypatch):
@@ -104,6 +114,15 @@ def test_quit_while_waiting_for_the_next_game(monkeypatch):
     runs = []
     monkeypatch.setattr(overlay, "connect", lambda: (1, None))
     monkeypatch.setattr(overlay, "run", lambda *a: runs.append(1) or True)
+    settings = lambda: next(w for w in app.topLevelWidgets() if w.isVisible() and w.windowTitle().startswith("Waiting for a Game"))
+    seen = []
+    def leave():
+        seen.append((settings().windowTitle(), app.activeModalWidget()))
+        settings().close()
+    QtCore.QTimer.singleShot(60, leave)
+    overlay.main()
+    assert runs == [1] and "Settings" in seen[0][0] and seen[0][1] is None
+    monkeypatch.setattr(overlay.sys, "argv", ["overlay.py", "--rect", "0,0,640,480", "--no-panel"])      # nothing else to close
     QtCore.QTimer.singleShot(60, lambda: app.activeModalWidget().findChild(QtWidgets.QPushButton).click())
     overlay.main()
-    assert runs == [1]
+    assert runs == [1, 1]

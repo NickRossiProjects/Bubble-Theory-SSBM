@@ -16,6 +16,7 @@ HELD = {223, 224, 225, 226, 227, 228, 239, 240, 241, 242, 243}      # grabbed or
 THROWS = {219: "Forward Throw", 220: "Back Throw", 221: "Up Throw", 222: "Down Throw"}
 NAMES = {key: label for _, _, listed in moves.CATEGORIES for key, label in listed}
 SETTLE = 6            # readings within which the damage and the new hitstun must both be seen
+BODY = 7.0            # the middle of a body above its feet, where the game's own is not known
 JUMP = 60.0           # moving further than this between readings is a respawn or a replay being skipped
 
 
@@ -31,11 +32,13 @@ class Hit:
         self.flown = 0
         self.stick = None             # the victim's stick; the one on the last frame of hitlag is their DI
         self.strength = 0.0           # how much of the largest turn it gave
+        self.combo = None
 
 
 class Combo:
     def __init__(self):
         self.hits, self.moves = [], []
+        self.lift = None              # how far above their feet to draw it all: the middle of the body as it began
 
     @property
     def real(self):
@@ -62,7 +65,7 @@ def recorded(p):
 
 def gap(circles, spot):
     """How far the nearest circle is from the middle of a body."""
-    return min((math.hypot(x - spot[0], y - spot[1] - 7) - r for x, y, r in circles), default=math.inf)
+    return min((math.hypot(x - spot[0], y - spot[1] - BODY) - r for x, y, r in circles), default=math.inf)
 
 
 def di_words(hit):
@@ -150,6 +153,8 @@ class Trail:
             hit.length = hitstun
         if left and hit.length is not None:
             hit.flown = max(hit.length - hitstun, hit.flown)
+        if launch and v.combo.lift is None:
+            v.combo.lift = di.middle(launch)
         if launch and p.hitlag_left > 0:
             hit.stick = launch.stick_x, launch.stick_y
             hit.strength = di.strength(launch, *hit.stick)
@@ -171,6 +176,7 @@ class Trail:
             v.combo.moves.append(move)
         number = v.combo.moves.index(move) + 1
         v.combo.hits.append(Hit(number, name, port, circles, (p.position.x, p.position.y)))
+        v.combo.hits[-1].combo = v.combo
 
     def blame(self, now, key, p, players, boxes):
         """(port, name of the move, its hitboxes, which use of it) for whoever landed the hit."""

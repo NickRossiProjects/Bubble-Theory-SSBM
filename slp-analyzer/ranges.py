@@ -6,7 +6,7 @@ import outcomes
 from habits import for_overlay
 
 
-VERSION = "1.15"               # of the SLP Analyzer; see CHANGELOG.md
+VERSION = "1.16"               # of the SLP Analyzer; see CHANGELOG.md
 
 
 def save(games, path, code):

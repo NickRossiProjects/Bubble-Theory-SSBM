@@ -8,7 +8,7 @@ import numpy as np
 from events import AIMED, BAND, DECISIONS, PUNISH
 import deciding
 import outcomes
-from habits import MID, decisions, responses, words
+from habits import MID, MIN_VERSUS, decisions, responses, versus, words
 from reaction import LAGS, estimate
 from ranges import VERSION
 from replay import char_name, move_name
@@ -190,6 +190,15 @@ def habit_section(games, name, findings):
         c, a, b = lines["mixed"]
         text += (f"<p>Beyond about <b>{c:.0f} units</b> (range {a:.0f}–{b:.0f}) you commit less than a third of the time "
                  "and mostly move.</p>")
+    out_versus = ""
+    found = versus(games, d) if "commit" in lines else {}
+    if len(found) > 1 or found and len({g["opp"] for g in games}) > 1:
+        span = lambda v, k: f"<td>{v['lines'][k][0]:.0f} ({v['lines'][k][1]:.0f}–{v['lines'][k][2]:.0f})</td>" if k in v["lines"] else "<td>–</td>"
+        out_versus = ("<h3>Your lines by matchup</h3><p>Matchups with at least "
+                      f"{MIN_VERSUS} games, each leaning a little on your usual habits. The overlay uses these against that "
+                      "character. If the ranges in brackets overlap a lot, the difference may be chance.</p>"
+                      + table(["Against", "Games", "Commit line", "Mostly moving beyond"],
+                              [[char_name(o), n, span(v, "commit"), span(v, "mixed")] for o, (n, v) in found.items()]))
     rows, clear = [], []
     for r in responses(games):
         option, lo, hi, n, _ = r
@@ -207,7 +216,7 @@ def habit_section(games, name, findings):
     if clear:
         findings.insert(1, "<b>Options you visibly respond to:</b> when " + "; when ".join(clear) + ".")
     out = (text + legend + f'<figure class="wide"><figcaption>What you choose at each distance</figcaption>'
-           f'<svg viewBox="0 0 {w} {h}" role="img" aria-label="Decisions by distance">{"".join(svg)}</svg></figure>')
+           f'<svg viewBox="0 0 {w} {h}" role="img" aria-label="Decisions by distance">{"".join(svg)}</svg></figure>' + out_versus)
     if rows:
         out += ("<h3>What you respond to</h3><p>How your play 16–32 frames after they start something differs from "
                 "ordinary moments at the same distance, in percentage points of time. A response is listed only when it is well "

@@ -62,6 +62,9 @@ games 400 times. `test_analyzer.py` checks this on simulated players with known 
 ## How the spacing habits work
 
 - **Commit line:** the distance where half of what you start in neutral is an attack, aerial or grab.
+- **Matchups:** with 10 or more games against a character, the lines are also worked out for that matchup alone. Each
+  distance leans on your usual habits as if they were 50 more decisions, which described unseen games better than either
+  on its own.
 - **Responses:** for each option an opponent starts, your play 16-32 frames later is compared with
   ordinary moments at the same distance. The first 9 frames, too early to be a reaction, are used to
   remove whatever was already different. Whole games are resampled 600 times, and only changes well
