@@ -326,7 +326,7 @@ def fill(panel, scroll, args):
         box.setSingleStep(10)
         box.setSuffix("%")
         box.setKeyboardTracking(False)
-        box.setToolTip(" ".join(filter(None, ("100% is the usual look.", tip))))
+        box.setToolTip(" ".join(filter(None, (f"Usually {common.USUAL[name]}%.", tip))))
         unit = common.ALPHA / 100 if name == "alpha" else 1        # the heatmap's is kept as 0-255
         box.setValue(round(getattr(args, name) / unit))
         box.valueChanged.connect(lambda v, name=name, unit=unit: setattr(args, name, round(v * unit)))

@@ -268,20 +268,39 @@ class Melee:
             gobj = self.u32(gobj + 0x08)
         return out
 
-    def launch(self, port):
-        """What is needed to predict the flight of a character in hitstun, or None."""
+    def sticks(self, port):
+        """The control stick on this frame and on the one before, or None."""
         fp = self.fighter(port)
-        if fp is None or not 75 <= self.u32(fp + 0x10) <= 91 or self.u32(fp + 0xE0) == 0:
-            return None                                    # not damaged, or on the ground
+        if fp is None:
+            return None
+        now = self.floats(fp + 0x620, 4)
+        return now[:2], now[2:]
+
+    def launch(self, port, sliding=False):
+        """What is needed to predict the flight of a character in hitstun, or None.
+
+        sliding: also for a hit that leaves them standing.
+        """
+        fp = self.fighter(port)
+        if fp is None or not 75 <= self.u32(fp + 0x10) <= 91:
+            return None                                    # not damaged
+        standing = self.u32(fp + 0xE0) == 0
+        if standing and not sliding:
+            return None
         hitstun = self.floats(fp + 0x2340)[0]
         if not 0 < hitstun < 1000:
             return None
-        decay, degrees, min_stick, asdi, ko_speed = 0.051, 18.0, 0.7, 3.0, 2.4
+        decay, degrees, min_stick, asdi, ko_speed, rub = 0.051, 18.0, 0.7, 3.0, 2.4, 1.0
         common = self.u32(COMMON)
         if self.valid(common):
             decay, degrees = self.floats(common + 0x204)[0], self.floats(common + 0x1A8)[0]
             min_stick, asdi = self.floats(common + 0x4B0)[0], self.floats(common + 0x4BC)[0]
-            ko_speed = self.floats(common + 0x4F0)[0]
+            ko_speed, rub = self.floats(common + 0x4F0)[0], self.floats(common + 0x200)[0]
+        ground = None
+        if standing:
+            speed = self.floats(fp + 0xF0)[0] or self.floats(fp + 0x8C)[0]
+            ground = (speed, self.floats(fp + 0x128)[0] * rub,
+                      *(self.floor_edges(port) or (-math.inf, math.inf)))
         return Launch(*self.floats(fp + 0xB0, 2), *self.floats(fp + 0x80, 2),
                       *self.floats(fp + 0x8C, 2), *self.floats(fp + 0x620, 2),
                       self.floats(fp + 0x195C)[0], hitstun,
@@ -289,7 +308,7 @@ class Melee:
                       self.floats(fp + 0x180)[0], decay, degrees, min_stick, asdi,
                       LEDGES.get(self.u32(STAGE_KIND)),
                       tuple(self.floats(fp + 0x794 + 8 * i, 2) for i in range(4)),
-                      self.blast_zone(), ko_speed)
+                      self.blast_zone(), ko_speed, ground)
 
     def blast_zone(self):
         """(left, right, top, bottom) of the current stage, or None."""

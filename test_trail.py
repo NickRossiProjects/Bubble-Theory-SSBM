@@ -145,7 +145,7 @@ def show(monkeypatch, *options, eye=0.0):
     game = fake(fighters=((1, FOX, -90.0), (2, FALCO, 90.0)))
     cam = game.camera()._replace(eye=(eye, 20.0, 200.0), interest=(eye, 20.0, 0.0))
     monkeypatch.setattr(game, "camera", lambda: cam)
-    s = overlay.Source(game, overlay.parse(["--delay", "0", "--display", "bubble", "--bubble", "time", *options]))
+    s = overlay.Source(game, overlay.parse(["--delay", "0", "--display", "bubble", "--bubble", "time", "--di-opacity", "100", *options]))
     w = overlay.make_widget(s, s.args)
     w.resize(800, 600)
     w.frame = s.next()
@@ -300,6 +300,36 @@ def test_no_di_path_and_heatmap_are_optional(monkeypatch):
     assert picture("--trail-alone", combo=False) == picture(combo=False)      # back once the combo has gone
     assert drawn(picture("--trail-alone")) > 0
     assert drawn(picture("--trail-alone", "--di-none")) > drawn(picture("--trail-alone")) and app
+
+
+def test_nothing_is_cut_off_when_see_through(monkeypatch):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    import numpy as np
+    from PySide6 import QtCore, QtGui, QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    def picture(opacity, size, plain, many):
+        s = overlay.Source(launched(5.0, stick=(-0.7, 0.7)), overlay.parse(
+            ["--delay", "0", "--di-lines", "--di-none", "--trail", "--alpha", "0", "--di-opacity", str(opacity)]))
+        w = overlay.make_widget(s, s.args)
+        w.resize(*size)
+        w.frame = s.next()
+        g = Game()
+        g.frame()
+        for action in (A.UPTILT, A.UAIR, A.BAIR, A.NAIR)[:many]:
+            done = g.hit(action.value)
+        s.trail.done, s.trail.since = done[0], 1e12
+        for hit in s.trail.done.hits:                          # the longest words there are, all in one place
+            hit.name, hit.stick, hit.strength, hit.path[0] = "Forward Smash (Down)", (1.0, 0.0), 1.0, hit.path[0]
+        s.trail.done.hits[0].plain = plain
+        img = QtGui.QImage(*size, QtGui.QImage.Format_ARGB32_Premultiplied)
+        img.fill(0)
+        w.render(img, QtCore.QPoint(), QtGui.QRegion(), QtWidgets.QWidget.RenderFlag(0))
+        return np.frombuffer(img.constBits(), np.uint8).reshape(size[1], size[0], 4).astype(int)
+    for size in ((640, 480), (1540, 1270)):
+        for plain in ([], [(-60.0, 10.0), (-60.0, 60.0)]):
+            for many in (2, 4):
+                off = abs(picture(99, size, plain, many) - picture(100, size, plain, many)).max(2)
+                assert off.max() < 12 and app
 
 
 def test_extra_settings_in_the_panel(monkeypatch):

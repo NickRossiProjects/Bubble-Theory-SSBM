@@ -6,7 +6,7 @@ import bubble
 import moves
 import reach
 
-VERSION = "33.64"                     # see CHANGELOG.md
+VERSION = "33.65"                     # see CHANGELOG.md
 
 # The earliest frames in --contrast high when several characters are on screen.
 EARLY_COLOURS = {1: (255, 70, 200), 2: (40, 225, 240), 3: (255, 125, 20), 4: (190, 245, 50)}
@@ -20,7 +20,8 @@ ECB_COLOUR = (60, 255, 120)
 GRAB_COLOUR = (164, 88, 226)          # a soft purple, so it does not take over the picture
 FINE_WINDOW = 8                       # longest look-ahead with the finest pixels
 SMOOTH_WINDOW = 10                    # longest look-ahead with finer edges; a little beyond it they are softened
-ALPHA = 110                            # the usual opacity of the heatmap and the bubble, 0-255
+ALPHA = 110                            # the heatmap and the inside of the bubble at 100% opacity, 0-255
+USUAL = {"alpha": 70, "di_opacity": 90, "range_opacity": 90, "bubble_opacity": 70}       # percent
 PORT_COLOURS = {1: (235, 55, 55), 2: (60, 125, 255), 3: (245, 195, 30), 4: (45, 200, 90)}
 
 
@@ -35,8 +36,8 @@ def add_arguments(ap):
     ap.add_argument("--trail-keep", type=float, default=1.0,
                     help="seconds a finished combo stays (default 1), or 0 for until the next one")
     for name, what in (("di", "the DI lines and true combos"), ("range", "the full DI range"), ("bubble", "the player bubble")):
-        ap.add_argument(f"--{name}-opacity", type=int, default=100,
-                        help=f"opacity of {what} in percent, 100 is the usual look")
+        ap.add_argument(f"--{name}-opacity", type=int, default=USUAL[f"{name}_opacity"],
+                        help=f"opacity of {what} in percent (default %(default)s)")
     ap.add_argument("--di-none", action="store_true",
                     help="with --di-lines or --trail: also show where each hit would go without DI")
     ap.add_argument("--trail-alone", action="store_true",

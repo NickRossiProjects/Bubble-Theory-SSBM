@@ -111,6 +111,7 @@ class Trail:
                 self.using[key] = action, frame, (old[2] if old else 0) + 1
             else:
                 self.using[key] = action, frame, old[2]
+        launches = {port: launch for port, launch in launches.items() if launch and not launch.ground}
         for key, p, _, shots, *_ in players:
             if key[1] == 0:
                 self.follow(now, key, p, players, launches.get(key[0]), boxes)

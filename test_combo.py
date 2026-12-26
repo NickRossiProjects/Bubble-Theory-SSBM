@@ -83,7 +83,7 @@ def stunned(monkeypatch, *options, frames=20):
             p = player(FALCO, 88, x=10.0, hitstun_frames_left=frames)
         return p
     monkeypatch.setattr(s.game, "player", one)
-    monkeypatch.setattr(s.game, "launch", lambda port: None)
+    monkeypatch.setattr(s.game, "launch", lambda port, sliding=False: None)
     return s
 
 

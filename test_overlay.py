@@ -12,6 +12,7 @@ import memory
 import moves
 import overlay
 import panel
+import presets
 import lasers
 import reach
 import stats
@@ -556,7 +557,7 @@ def test_di_stun_and_combos_share_one_section():
 def test_full_di_range_can_be_switched_off():
     from PySide6 import QtCore, QtGui, QtWidgets
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    source = overlay.Source(launched(5.0), overlay.parse(["--di-lines", "--di-range", "--alpha", "0", "--delay", "0"]))
+    source = overlay.Source(launched(5.0), overlay.parse(["--di-lines", "--di-range", "--alpha", "0", "--delay", "0", "--range-opacity", "100"]))
     w = overlay.make_widget(source, source.args)
     w.resize(640, 480)
     kinds, filled = [], []
@@ -601,6 +602,82 @@ def test_di_area_stays_until_the_stun_is_over(monkeypatch):
     step(hit)
     source.args.di_range = False
     assert step(flying[0]) == []
+
+
+def test_a_throw_is_worked_out_backwards():
+    rng = np.random.default_rng(4)
+    before = launched(5.0).launch(1)._replace(hitlag=1.0, ground=None)
+    for frames in (1, 2, 5):
+        for angle in rng.uniform(0, 2 * np.pi, 12):
+            stick = np.cos(angle), np.sin(angle)
+            start = before._replace(kbx=3 * np.cos(angle * 3), kby=3 * np.sin(angle * 3), floor=None)
+            now = start._replace(hitlag=0.0)
+            kbx, kby = di.influence(start.kbx, start.kby, *stick, start.di_degrees)
+            size, x, y = np.hypot(kbx, kby), *di.trace(now, kbx, kby)[0][frames]
+            keep = (size - frames * now.decay) / size
+            now = now._replace(x=x, y=y, vy=-frames * now.gravity, kbx=kbx * keep, kby=kby * keep, hitstun=now.hitstun - frames)
+            assert di.flown(now) == frames
+            back = di.undone(now, frames, stick)
+            assert np.allclose(back[:6], start[:6], atol=1e-6) and back.hitstun == start.hitstun
+            assert di.released(back) is back                                     # throws have no ASDI
+    assert not di.flown(now._replace(vy=-now.fall)) and not di.flown(now._replace(vy=0.0))
+    assert not di.flown(now._replace(vy=-10 * now.gravity)) and not di.flown(now._replace(hitlag=2.0))
+
+
+def test_full_di_range_shows_for_throws():
+    stick = (-0.7, 0.7)
+    source = overlay.Source(launched(0.0), overlay.parse(["--di-lines", "--di-range", "--di-none", "--delay", "0"]))
+    game, ram = source.game, bytearray(source.game.read(0x80000000, 0x1800000))
+    game.read = lambda a, n: bytes(ram[a - 0x80000000:a - 0x80000000 + n])
+
+    def put(address, *values):
+        struct.pack_into(f">{len(values)}{'I' if isinstance(values[0], int) else 'f'}", ram, address - 0x80000000, *values)
+    fp, start = 0x80604000, game.launch(1)
+    put(memory.FRAMES, 100)
+    put(fp + 0x10, 241)                                                          # being thrown
+    source.next()
+    assert source.areas == []
+    kb = di.influence(start.kbx, start.kby, *stick, start.di_degrees)
+    path, size = di.trace(start, *kb)[0], np.hypot(*kb)
+    put(fp + 0x10, 88)
+    for frame in range(1, 29):
+        keep = (size - frame * start.decay) / size
+        put(memory.FRAMES, 100 + frame)
+        put(fp + 0xB0, *map(float, path[frame]))
+        put(fp + 0x80, 0.0, -frame * start.gravity)
+        put(fp + 0x8C, kb[0] * keep, kb[1] * keep)
+        put(fp + 0x620, 1.0, 0.0, *(stick if frame == 1 else (1.0, 0.0)))        # they have let go of it since
+        put(fp + 0x2340, 30.0 - frame)
+        source.next()
+        (area, still, _), = source.areas
+        assert not still and inside(area.safe, *path[frame])
+    plain, = source.plains                                                       # without DI: the throw itself
+    assert np.allclose(plain[1][20], di.fly(start, start.kbx, start.kby)[20], atol=1e-3)
+
+
+def test_full_di_range_shows_for_a_slide():
+    game = launched(5.0, stick=(1.0, 0.0), ground=True)
+    assert game.launch(1) is None                                                # only when asked for
+    hit = game.launch(1, sliding=True)._replace(ground=(2.0, 0.1, -50.0, 200.0), y=0.0, floor=60.0)
+    kinds = dict(di.paths(hit))
+    assert kinds["stick"][0][0] == hit.x + hit.asdi and {y for _, y in kinds["none"]} == {0.0}
+    assert np.isclose(kinds["none"][20][0], sum(2.0 - 0.1 * k for k in range(1, 21))) and len(kinds["none"]) == 31
+    area = di.area(hit)
+    end = kinds["none"][-1][0]
+    assert inside(area.safe, end + 2.9, 0) and inside(area.safe, -2.9, 0) and di.released(hit) is hit
+    assert not inside(area.safe, end + 6, 0) and not inside(area.safe, end, 4) and not area.ko
+    assert di.area(hit._replace(ground=(0.0, 0.1, -50.0, 50.0), kbx=0.0, kby=0.0)).safe
+    edge = di.area(hit._replace(ground=(2.0, 0.1, -50.0, 14.0)))                 # some go off the end, some do not
+    low = np.concatenate([np.array(o) for o in edge.safe])
+    assert low[:, 1].min() < -20 and not inside(edge.safe, 10.0, -8.0)
+    fatal = di.area(hit._replace(ground=(2.0, 0.1, -50.0, 14.0), blast=(-80.0, 80.0, 500.0, -20.0)))
+    assert fatal.ko
+
+    for flags, shown in ((["--di-range"], 1), ([], 0)):
+        source = overlay.Source(launched(5.0, ground=True), overlay.parse(["--di-lines", "--combo", "--delay", "0"] + flags))
+        source.next()
+        assert len(source.areas) == shown and bool(source.lines) == bool(shown)
+        source.trail.update(0.0, *source.snapshot()[1:4])                        # a slide is no flight to them
 
 
 def test_di_is_drawn_through_the_middle_of_the_body(monkeypatch):
@@ -667,7 +744,12 @@ def test_each_part_has_its_own_opacity():
     w.resize(640, 480)
     window = panel.make_panel(args, lambda: None)
     boxes = {n: window.findChild(QtWidgets.QSpinBox, n) for n in ("alpha", "di_opacity", "range_opacity", "bubble_opacity")}
-    assert [b.value() for b in boxes.values()] == [100] * 4 and args.alpha == common.ALPHA
+    assert [b.value() for b in boxes.values()] == [70, 90, 90, 70] == list(common.USUAL.values())
+    for name in presets.SETTINGS:
+        if name in boxes:                                      # unchanged until someone changes them
+            assert round(getattr(args, name) / (1.1 if name == "alpha" else 1)) == common.USUAL[name]
+    for box in boxes.values():
+        box.setValue(100)
     ring = np.array([(30 * np.cos(a), 30 + 30 * np.sin(a)) for a in np.linspace(0, 6.28, 40)])
 
     def picture():
@@ -693,6 +775,40 @@ def test_each_part_has_its_own_opacity():
     for bad in (["--di-opacity", "120"], ["--range-opacity", "-1"], ["--bubble-opacity", "300"]):
         with pytest.raises(SystemExit):
             overlay.parse(bad)
+
+
+def test_see_through_lines_are_only_drawn_again_when_they_change():
+    from PySide6 import QtCore, QtGui, QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    source = overlay.Source(launched(5.0), overlay.parse(["--di-lines", "--di-range", "--di-none", "--delay", "0"]))
+    hit, now = source.game.launch(1), [None]
+    source.game.launch = lambda port, sliding=False: now[0] if port == 1 else None
+
+    def picture(w):
+        img = QtGui.QImage(640, 480, QtGui.QImage.Format_ARGB32_Premultiplied)
+        img.fill(0)
+        w.render(img, QtCore.QPoint(), QtGui.QRegion(), QtWidgets.QWidget.RenderFlag(0))
+        return img
+
+    def fresh():
+        w = overlay.make_widget(source, source.args)
+        w.resize(640, 480)
+        return w
+    kept, before, seen = fresh(), None, []
+    flying = hit._replace(hitlag=0.0)
+    for launch, step in ((hit, 5), (hit._replace(stick_x=1.0), 5), (flying, 5), (flying._replace(x=3.0), 5), (flying._replace(x=3.0), 10)):
+        now[0], source.args.di_step = launch, step
+        kept.frame = source.next()
+        assert picture(kept) == picture(kept)
+        assert kept.sheet is not before                        # something changed: drawn again, and once only
+        before = kept.sheet
+        kept.frame = source.next()
+        seen.append(picture(kept))
+        assert kept.sheet is before
+        new = fresh()
+        new.frame = kept.frame
+        assert picture(new) == seen[-1]
+    assert all(a != b for a, b in zip(seen, seen[1:])) and app
 
 
 def test_reads_blast_zone():

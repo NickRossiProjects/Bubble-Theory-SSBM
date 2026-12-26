@@ -2,6 +2,10 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.65** Show Full DI Range covers throws, from the moment they let go, and hits that leave someone standing, such
+  as shine at low knockback: there it shows how far they slide and the little that holding the stick can shift it.
+  Softer by default: the heatmap and player bubble at 70% opacity, the DI lines and full DI range at 90%. The curves
+  that mark every few frames stand out more. See-through DI lines are sharper, and quicker to draw.
 - **v33.64** Overlay Opacities is at the top of Picture and starts open.
 - **v33.63** The "Attacks" dropdown is gone: tick or untick Grabs in Moves Counted instead.
 - **v33.62** Presets: save the settings under a name at the top of the settings window, and switch between them. The one chosen

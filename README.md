@@ -79,6 +79,10 @@ small stick shows the DI they used: *DI 100%* bent the launch as far as possible
 
 It stays, fainter, until their stun is over, so you can compare where they went with where they could have gone.
 
+- **Throws** have no hitlag, so their range appears as the throw lets go, already in the fainter gray.
+- **Hits that leave them standing**, such as shine at low knockback, show a flat strip along the ground. DI cannot
+  bend a slide. Holding the stick only shifts it a little to either side.
+
 SDI counts once it has happened, but SDI still to come is not predicted. Neither are platforms, walls and ceilings.
 
 ### Stun and follow-ups
@@ -162,7 +166,7 @@ bubbles at once.
 | It trails behind moving characters | lower **Delay** by 1 |
 | The heatmap is choppy | lower **Frames Ahead**, or untick a port |
 | The edge is hard to see | set **Contrast** to *Border-High*, or raise the heatmap under **Overlay Opacities** |
-| Something covers too much of the game | lower it under **Picture > Overlay Opacities**. The heatmap, DI lines, full DI range and player bubble each have their own |
+| Something covers too much of the game | lower it under **Picture > Overlay Opacities**. The heatmap, DI lines, full DI range and player bubble each have their own. They start at 70% (heatmap and bubble) and 90% (DI lines and range) |
 | No separate rings for a matchup | run the latest Analyzer again. It takes 10 games against that character |
 | Nothing is drawn | check that you are not online, and that Dolphin is not in exclusive fullscreen |
 
