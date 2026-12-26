@@ -1,6 +1,6 @@
 # Bubble Theory
 
-A live overlay for Super Smash Bros. Melee on Slippi Dolphin. It shows:
+A live overlay for Super Smash Bros. Melee on Slippi Dolphin and supported Melee Unlocked Source Port builds. It shows:
 
 - **where each character can hit** in the next few frames
 - **your own spacing habits**, as a bubble around your character, and how you bring your attacks
@@ -15,14 +15,33 @@ You need Windows and Melee NTSC 1.02.
 1. Download **Bubble Theory** from the [Releases page](https://github.com/NickRossiProjects/Bubble-Theory-SSBM/releases) and unzip it.
 2. Keep the folder together and open the program inside. If Windows warns you, choose **More info**, then **Run anyway**:
    the program is not signed.
-3. Start a match or a replay in Slippi Dolphin, windowed or borderless. The overlay opens by itself.
+3. Start an offline match or replay in Slippi Dolphin or Melee Unlocked, windowed or borderless. The overlay opens by itself.
 
 Everything is set in the window that opens with it. Closing that window quits the overlay. If you close
-the game or Dolphin instead, the overlay waits for the next one and keeps your settings.
+the game instead, the overlay waits for the next one and keeps your settings.
 
-The overlay finds the game picture inside Dolphin's window by itself, whatever its size or shape, and follows it. If it
+The overlay finds the game picture inside the game window by itself, whatever its size or shape, and follows it. If it
 is ever off, adjust it under **Picture > Window and Scaling**; **Reset Alignment** goes back to automatic. If it runs ahead
 of the game, raise **Delay**; if it trails, lower it.
+
+### Melee Unlocked (Windows x64)
+
+Start the **Source Port** from the launcher. The overlay opens when the game window appears.
+Supported game DLLs include stock builds of **1.0.85, 1.1.10 and 1.1.11**. A version label alone
+doesn't identify a build. If you see an unsupported build message, see [checking a new DLL](UNLOCKED.md).
+The overlay reads game state without modifying the game. It stays blank during online matches.
+
+Auto detection tries Slippi Dolphin first. If both games are open, close the overlay and choose one
+from PowerShell in the extracted folder.
+
+```powershell
+& ".\Bubble Theory.exe" --backend unlocked
+& ".\Bubble Theory.exe" --backend dolphin
+```
+
+Use **True Widescreen > Fit Window** for automatic native window scaling. Restart the overlay
+after changing the game's widescreen settings. From source, use `python overlay.py --backend unlocked --check`
+to check the camera and players without drawing.
 
 ## Reach heatmap
 

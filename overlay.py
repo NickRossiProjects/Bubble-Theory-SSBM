@@ -1,4 +1,4 @@
-"""Draw the reach heatmap on top of the Slippi Dolphin window. Offline play only.
+"""Draw the reach heatmap over Slippi Dolphin or Melee Unlocked. Offline play only.
 
   python overlay.py --check     # print what is read from the game, draw nothing
   python overlay.py             # run the overlay (Ctrl+C in this terminal to quit)
@@ -22,6 +22,7 @@ import common
 import di
 import learn
 import memory
+import unlocked
 import panel
 import reach
 import stats
@@ -138,7 +139,7 @@ def check_game(read):
                          f"{game.decode('ascii', 'replace')}, revision {revision}.")
 
 
-def connect():
+def connect_dolphin():
     pid, name = find_dolphin()
     os.environ["DME_DOLPHIN_PROCESS_NAME"] = name      # must be set before hooking
     import dolphin_memory_engine as dme
@@ -146,8 +147,27 @@ def connect():
     if not dme.is_hooked():
         raise SystemExit(f"Found {name} but could not read it. Is a game running? "
                          "If one is, run Bubble Theory as administrator too.")
-    check_game(dme.read_bytes)
+    try:
+        check_game(dme.read_bytes)
+    except (SystemExit, RuntimeError, OSError):
+        dme.un_hook()
+        raise
     return pid, memory.Melee(dme.read_bytes)
+
+
+def connect(backend="auto"):
+    """Prefer a working Dolphin connection. Do not let an idle Dolphin block the native port."""
+    if backend == "dolphin":
+        return connect_dolphin()
+    if backend == "unlocked":
+        return unlocked.connect(game_window_rect)
+    try:
+        return connect_dolphin()
+    except (SystemExit, RuntimeError, OSError) as dolphin_error:
+        try:
+            return unlocked.connect(game_window_rect)
+        except SystemExit as native_error:
+            raise SystemExit(f"{dolphin_error}\n{native_error}") from None
 
 
 def use_real_pixels():
@@ -509,7 +529,7 @@ class Source:
         self.falling = live
         count = g.frames()
         self.steady = began == count           # the game did not move on while it was being read
-        return (cam, players, launches, boxes, count) if cam and players else None
+        return (cam, players, launches, boxes, count) if cam and players and g.mode() in memory.OFFLINE_MODES else None
 
     def edges(self, port, p, follower=False):
         """The surface underfoot, relative to the character."""
@@ -765,17 +785,22 @@ def make_widget(source, args, pid=None):
             if base and args.cover == "screen":
                 base = screen_rect(base)
             if not base:
+                self.hide()
                 if self.placed is None:
-                    print("Dolphin's game window was not found yet.")
+                    print("The game window was not found yet.")
                     self.placed = ()
                 return
+            if not self.isVisible():
+                self.show()
             target = window_rect(base, args)
             if not move_window(int(self.winId()), target):
                 return
             if target != self.placed:
                 print(f"Game area {base}, overlay window {target} (x, y, width, height)")
                 self.placed = target
-            if args.auto_shape:
+            if args.auto_shape and getattr(source.game, "fit_window", False):
+                args.picture_aspect = base[2] / base[3]
+            elif args.auto_shape:
                 self.check_shape(base)
 
         def check_shape(self, base):
@@ -803,7 +828,10 @@ def make_widget(source, args, pid=None):
                 return
             cam, layers = self.frame
             x, y, pw, ph = adjust(fit(self.width(), self.height(), args.picture_aspect), args)
-            camera_aspect = args.camera_aspect or view_aspect(cam)
+            aspect = view_aspect(cam)
+            if getattr(source.game, "fit_window", False):
+                aspect = CAMERA_ASPECT * max(1, args.picture_aspect * 60 / 73)
+            camera_aspect = args.camera_aspect or aspect
             painter = QtGui.QPainter(self)
             if args.show_frame:            # where the overlay thinks the game picture is
                 painter.setPen(QtGui.QPen(QtGui.QColor(0, 255, 0), 3))
@@ -1071,6 +1099,8 @@ def parse(argv=None):
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", action="version", version=f"Bubble Theory v{common.VERSION}")
     ap.add_argument("--self-test", metavar="FILE", help=argparse.SUPPRESS)
+    ap.add_argument("--backend", choices=("auto", "dolphin", "unlocked"), default="auto",
+                    help="game to follow (default: try Dolphin, then Melee Unlocked)")
     ap.add_argument("--check", action="store_true", help="print readings instead of drawing")
     common.add_arguments(ap)
     ap.add_argument("--no-panel", action="store_true", help="do not show the settings window")
@@ -1085,7 +1115,7 @@ def parse(argv=None):
     ap.add_argument("--shift-y", type=float, default=0.0, help="move down, percent of height")
     ap.add_argument("--show-frame", action="store_true", help="outline the assumed game picture")
     ap.add_argument("--cover", choices=("game", "window", "screen"), default="game",
-                    help="follow the game picture, Dolphin's whole window with its bars, or the whole monitor")
+                    help="follow the game picture, the whole window with its bars, or the whole monitor")
     ap.add_argument("--window-width", type=float, default=100, help="overlay width, percent")
     ap.add_argument("--window-height", type=float, default=100, help="overlay height, percent")
     ap.add_argument("--window-x", type=int, default=0, help="move the overlay right, pixels")
@@ -1186,14 +1216,15 @@ def main():
     if sys.platform != "win32" and not (args.rect or args.check):
         raise SystemExit("Outside Windows, pass --rect x,y,width,height")
     print(f"Bubble Theory v{common.VERSION}")
+    opener = connect if args.backend == "auto" else lambda: connect(args.backend)
     if args.check:
-        pid, game = connect()
+        pid, game = opener()
         try:
             check(game, args, pid)
         except KeyboardInterrupt:
             pass
         finally:
-            unhook()
+            unhook(game)
         return
     from PySide6 import QtGui, QtWidgets
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
@@ -1201,7 +1232,7 @@ def main():
     app.setQuitOnLastWindowClosed(False)       # its windows close and open again between games
     title, again = f"Bubble Theory v{common.VERSION}", False
     while True:                                # the settings stay as they were from one game to the next
-        found = waiting.wait_for_game(connect, title, at_once=not again)
+        found = waiting.wait_for_game(opener, title, at_once=not again)
         if not found:
             break
         pid, game = found
@@ -1210,14 +1241,17 @@ def main():
         except KeyboardInterrupt:
             again = False
         finally:
-            unhook()
+            unhook(game)
         if not again:
             break
         print("The game closed. Waiting for the next one.")
     print("Closed.")
 
 
-def unhook():
+def unhook(game):
+    if isinstance(game, unlocked.Melee):
+        game.read.close()
+        return
     import dolphin_memory_engine as dme
     dme.un_hook()
 

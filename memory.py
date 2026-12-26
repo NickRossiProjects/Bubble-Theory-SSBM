@@ -1,4 +1,4 @@
-"""Read what the overlay needs from Melee NTSC 1.02 (GALE01) memory.
+"""Shared game reader. Defaults are for Melee NTSC 1.02 (GALE01) in Dolphin.
 
 Addresses and offsets follow the doldecomp/melee decompilation.
 `read(address, size)` is injected so this can be tested without Dolphin.
@@ -54,8 +54,26 @@ with open(os.path.join(os.path.dirname(melee.__file__), "actiondata.csv")) as f:
 
 
 class Melee:
+    # GameCube layout. The native reader overrides the fields that move on x64.
+    SCENE, FRAMES, SLOTS, SLOT_SIZE = SCENE, FRAMES, SLOTS, SLOT_SIZE
+    STAGE_INFO, STAGE_KIND, COMMON = STAGE_INFO, STAGE_KIND, COMMON
+    STAGE_LINES, STAGE_POINTS, ITEM_LISTS = STAGE_LINES, STAGE_POINTS, ITEM_LISTS
+    FLOOR_LINE, HITBOXES, HITBOX_SIZE = FLOOR_LINE, HITBOXES, HITBOX_SIZE
+    FIGHTER_HITBOXES, FIGHTER_HITBOX_SIZE = FIGHTER_HITBOXES, FIGHTER_HITBOX_SIZE
+    ptr_size, line_stride, attr_shift = 4, 8, 0
+    user_data, skeleton, sibling, child, joint_anim = 0x2C, 0x28, 8, 16, 0x7C
+    hit_pos, owner, item_pos, item_vel, item_life = 0x4C, 0x518, 0x4C, 0x40, 0xD44
+    kind, motion, facing = 0x04, 0x10, 0x2C
+    position, velocity, knockback = 0xB0, 0x80, 0x8C
+    ground_air, ground_speed, stick = 0xE0, 0xEC, 0x620
+    ecb, animation_frame, animation_rate = 0x794, 0x894, 0x89C
+    percent, hitlag, jumps_used, hitstun = 0x1830, 0x195C, 0x1968, 0x2340
+
     def __init__(self, read):
         self.read = read
+
+    def attribute(self, fp, offset, fmt="f"):
+        return struct.unpack(">" + fmt, self.read(fp + self.attr_shift + offset, 4))[0]
 
     def u8(self, a):
         return self.read(a, 1)[0]
@@ -63,18 +81,22 @@ class Melee:
     def u32(self, a):
         return struct.unpack(">I", self.read(a, 4))[0]
 
+    pointer = u32
+
     def floats(self, a, n=1):
         return struct.unpack(f">{n}f", self.read(a, 4 * n))
+
+    disc_floats = floats   # DISC_STRUCT data stays big-endian on both platforms
 
     @staticmethod
     def valid(ptr):
         return 0x80000000 <= ptr < 0x81800000 - 0x3000
 
     def mode(self):
-        return self.u8(SCENE)
+        return self.u8(self.SCENE)
 
     def frames(self):
-        return self.u32(FRAMES)
+        return self.u32(self.FRAMES)
 
     def camera(self):
         if not self.valid(self.u32(CAMERA)):
@@ -97,52 +119,52 @@ class Melee:
         if fp is None:
             return None
         try:
-            char = melee.Character(self.u32(fp + 0x04))
+            char = melee.Character(self.u32(fp + self.kind))
         except ValueError:
             return None
-        action_id = self.u32(fp + 0x10)
+        action_id = self.u32(fp + self.motion)
         try:
             action = melee.Action(action_id)
         except ValueError:
             action = UnknownAction(action_id, f"ACTION_{action_id}")
-        x, y = self.floats(fp + 0xB0, 2)
-        vx, vy = self.floats(fp + 0x80, 2)
+        x, y = self.floats(fp + self.position, 2)
+        vx, vy = self.floats(fp + self.velocity, 2)
         recorded = (moves.REST_ALIASES.get(action_id, action_id)
                     if char == melee.Character.JIGGLYPUFF else action_id)
-        frame = int(self.floats(fp + 0x894)[0]) + ((char.value, recorded) in ZERO_INDEXED)
-        ledge = LEDGES.get(self.u32(STAGE_KIND))
+        frame = int(self.floats(fp + self.animation_frame)[0]) + ((char.value, recorded) in ZERO_INDEXED)
+        ledge = LEDGES.get(self.u32(self.STAGE_KIND))
         return melee.PlayerState(
             character=char, action=action, action_frame=frame,
             position=melee.gamestate.Position(x, y),
-            facing=self.floats(fp + 0x2C)[0] > 0,
-            on_ground=self.u32(fp + 0xE0) == 0,
+            facing=self.floats(fp + self.facing)[0] > 0,
+            on_ground=self.u32(fp + self.ground_air) == 0,
             speed_air_x_self=vx, speed_y_self=vy,
-            speed_ground_x_self=self.floats(fp + 0xEC)[0],
-            hitlag_left=int(self.floats(fp + 0x195C)[0]),
-            hitstun_frames_left=int(self.floats(fp + 0x2340)[0]) if 75 <= action_id <= 91 else 0,
+            speed_ground_x_self=self.floats(fp + self.ground_speed)[0],
+            hitlag_left=int(self.floats(fp + self.hitlag)[0]),
+            hitstun_frames_left=int(self.floats(fp + self.hitstun)[0]) if 75 <= action_id <= 91 else 0,
             off_stage=ledge is not None and abs(x) > ledge,
-            percent=self.floats(fp + 0x1830)[0],
-            jumps_left=max(int(self.stats_at(fp).max_jumps) - self.u8(fp + 0x1968), 0),
+            percent=self.floats(fp + self.percent)[0],
+            jumps_left=max(int(self.stats_at(fp).max_jumps) - self.u8(fp + self.jumps_used), 0),
         )
 
     def fighter(self, port, follower=False):
         """Address of the port's active fighter (or of Nana), or None."""
-        slot = SLOTS + SLOT_SIZE * (port - 1)
+        slot = self.SLOTS + self.SLOT_SIZE * (port - 1)
         active = self.u8(slot + 0x0C) & 1
         if follower:
             # Sheik and Zelda also fill both places, so only Nana counts as a follower.
-            other = self.u32(slot + 0xB0 + 4 * (active ^ 1))
-            if not self.valid(other) or not self.valid(self.u32(other + 0x2C)):
+            other = self.pointer(slot + 0xB0 + self.ptr_size * (active ^ 1))
+            if not self.valid(other) or not self.valid(self.pointer(other + self.user_data)):
                 return None
-            fp = self.u32(other + 0x2C)
-            if self.u32(fp) != other or self.u32(fp + 0x04) != melee.Character.NANA.value:
+            fp = self.pointer(other + self.user_data)
+            if self.pointer(fp) != other or self.u32(fp + self.kind) != melee.Character.NANA.value:
                 return None
             return fp
-        gobj = self.u32(slot + 0xB0 + 4 * active)
+        gobj = self.pointer(slot + 0xB0 + self.ptr_size * active)
         if not self.valid(gobj):
             return None
-        fp = self.u32(gobj + 0x2C)
-        if not self.valid(fp) or self.u32(fp) != gobj:     # fighter must point back
+        fp = self.pointer(gobj + self.user_data)
+        if not self.valid(fp) or self.pointer(fp) != gobj:     # fighter must point back
             return None
         return fp
 
@@ -153,21 +175,21 @@ class Melee:
         so what is left of the animation is what is left of the stun.
         """
         fp = self.fighter(port, follower)
-        if fp is None or self.u32(fp + 0x10) != 181:
+        if fp is None or self.u32(fp + self.motion) != 181:
             return 0
-        rate, now = self.floats(fp + 0x89C)[0], self.floats(fp + 0x894)[0]
-        gobj = self.u32(fp)
-        pending, seen = [self.u32(gobj + 0x28)], 0       # the skeleton, searched as the game does
+        rate, now = self.floats(fp + self.animation_rate)[0], self.floats(fp + self.animation_frame)[0]
+        gobj = self.pointer(fp)
+        pending, seen = [self.pointer(gobj + self.skeleton)], 0       # the skeleton, searched as the game does
         while pending and seen < 200 and rate > 0:
             joint = pending.pop()
             seen += 1
             if not self.valid(joint):
                 continue
-            animation = self.u32(joint + 0x7C)
+            animation = self.pointer(joint + self.joint_anim)
             if self.valid(animation):
                 frames = (self.floats(animation + 0x0C)[0] + 0.1 - now) / rate
                 return math.ceil(frames - 0.01) if 0 < frames < 60 else 0
-            pending += [self.u32(joint + 0x08), self.u32(joint + 0x10)]     # child goes first
+            pending += [self.pointer(joint + self.sibling), self.pointer(joint + self.child)]     # child goes first
         return 0
 
     def floor_edges(self, port, follower=False):
@@ -176,16 +198,17 @@ class Melee:
         Read from the live collision data, so moving platforms are where they are now.
         """
         fp = self.fighter(port, follower)
-        if fp is None or self.u32(fp + 0xE0) != 0:
+        if fp is None or self.u32(fp + self.ground_air) != 0:
             return None
-        points, lines = self.u32(STAGE_POINTS), self.u32(STAGE_LINES)
-        start = self.u32(fp + FLOOR_LINE)
+        points, lines = self.pointer(self.STAGE_POINTS), self.pointer(self.STAGE_LINES)
+        start = self.u32(fp + self.FLOOR_LINE)
         if not (self.valid(points) and self.valid(lines) and start < 1536):
             return None
 
         def line(i):
             """(address of the line's data, flags), or None if it is not usable."""
-            inner, flags = self.u32(lines + 8 * i), self.u32(lines + 8 * i + 4)
+            address = lines + self.line_stride * i
+            inner, flags = self.pointer(address), self.u32(address + self.ptr_size)
             if not self.valid(inner) or not flags & LINE_ENABLED or flags & LINE_HIDDEN:
                 return None
             return inner, flags
@@ -224,11 +247,11 @@ class Melee:
         fp = self.fighter(port, follower)
         if fp is None:
             return ()
-        out, (cx, cy) = [], self.floats(fp + 0xB0, 2)
+        out, (cx, cy) = [], self.floats(fp + self.position, 2)
         for k in range(4):
-            box = fp + FIGHTER_HITBOXES + k * FIGHTER_HITBOX_SIZE
+            box = fp + self.FIGHTER_HITBOXES + k * self.FIGHTER_HITBOX_SIZE
             if 0 < self.u32(box) <= 4:
-                (radius,), (x, y) = self.floats(box + 0x1C), self.floats(box + 0x4C, 2)
+                (radius,), (x, y) = self.floats(box + 0x1C), self.floats(box + self.hit_pos, 2)
                 if 0 < radius < 60 and abs(x - cx) < 100 and abs(y - cy) < 100:
                     out.append((x, y, radius))
         return tuple(out)
@@ -239,62 +262,62 @@ class Melee:
         Each is (id, x, y, vx, vy, frames of life or None, ((x, y, radius), ...)).
         """
         fp = self.fighter(port)
-        lists = self.u32(ITEM_LISTS)
+        lists = self.pointer(self.ITEM_LISTS)
         if fp is None or not self.valid(lists):
             return []
         owners = {fp, self.fighter(port, follower=True)}
-        out, gobj, seen = [], self.u32(lists + 4 * ITEM_LIST), 0
+        out, gobj, seen = [], self.pointer(lists + self.ptr_size * ITEM_LIST), 0
         while self.valid(gobj) and seen < 64:
             seen += 1
-            item = self.u32(gobj + 0x2C)
+            item = self.pointer(gobj + self.user_data)
             if self.valid(item):
-                owner = self.u32(item + 0x518)
-                if self.valid(owner) and self.u32(owner + 0x2C) in owners:
+                owner = self.pointer(item + self.owner)
+                if self.valid(owner) and self.pointer(owner + self.user_data) in owners:
                     boxes = []
                     for k in range(4):
-                        box = item + HITBOXES + k * HITBOX_SIZE
+                        box = item + self.HITBOXES + k * self.HITBOX_SIZE
                         if not 0 < self.u32(box) <= 4:          # switched off
                             continue
                         radius = self.floats(box + 0x1C)[0]
-                        x, y = self.floats(box + 0x4C, 2)
+                        x, y = self.floats(box + self.hit_pos, 2)
                         if 0 < radius < 60 and abs(x) < 1000 and abs(y) < 1000:
                             boxes.append((x, y, radius))
                     if boxes:
-                        x, y = self.floats(item + 0x4C, 2)
-                        vx, vy = self.floats(item + 0x40, 2)
-                        life = self.floats(item + 0xD44)[0]
+                        x, y = self.floats(item + self.item_pos, 2)
+                        vx, vy = self.floats(item + self.item_vel, 2)
+                        life = self.floats(item + self.item_life)[0]
                         out.append((gobj, x, y, vx, vy, life if 0 < life < 1000 else None,
                                     tuple(boxes)))
-            gobj = self.u32(gobj + 0x08)
+            gobj = self.pointer(gobj + 0x08)
         return out
 
     def launch(self, port):
         """What is needed to predict the flight of a character in hitstun, or None."""
         fp = self.fighter(port)
-        if fp is None or not 75 <= self.u32(fp + 0x10) <= 91 or self.u32(fp + 0xE0) == 0:
+        if fp is None or not 75 <= self.u32(fp + self.motion) <= 91 or self.u32(fp + self.ground_air) == 0:
             return None                                    # not damaged, or on the ground
-        hitstun = self.floats(fp + 0x2340)[0]
+        hitstun = self.floats(fp + self.hitstun)[0]
         if not 0 < hitstun < 1000:
             return None
         decay, degrees, min_stick, asdi, ko_speed = 0.051, 18.0, 0.7, 3.0, 2.4
-        common = self.u32(COMMON)
+        common = self.pointer(self.COMMON)
         if self.valid(common):
-            decay, degrees = self.floats(common + 0x204)[0], self.floats(common + 0x1A8)[0]
-            min_stick, asdi = self.floats(common + 0x4B0)[0], self.floats(common + 0x4BC)[0]
-            ko_speed = self.floats(common + 0x4F0)[0]
-        return Launch(*self.floats(fp + 0xB0, 2), *self.floats(fp + 0x80, 2),
-                      *self.floats(fp + 0x8C, 2), *self.floats(fp + 0x620, 2),
-                      self.floats(fp + 0x195C)[0], hitstun,
-                      self.floats(fp + 0x16C)[0], self.floats(fp + 0x170)[0],
-                      self.floats(fp + 0x180)[0], decay, degrees, min_stick, asdi,
-                      LEDGES.get(self.u32(STAGE_KIND)),
-                      tuple(self.floats(fp + 0x794 + 8 * i, 2) for i in range(4)),
+            decay, degrees = self.disc_floats(common + 0x204)[0], self.disc_floats(common + 0x1A8)[0]
+            min_stick, asdi = self.disc_floats(common + 0x4B0)[0], self.disc_floats(common + 0x4BC)[0]
+            ko_speed = self.disc_floats(common + 0x4F0)[0]
+        return Launch(*self.floats(fp + self.position, 2), *self.floats(fp + self.velocity, 2),
+                      *self.floats(fp + self.knockback, 2), *self.floats(fp + self.stick, 2),
+                      self.floats(fp + self.hitlag)[0], hitstun,
+                      self.attribute(fp, 0x16C), self.attribute(fp, 0x170),
+                      self.attribute(fp, 0x180), decay, degrees, min_stick, asdi,
+                      LEDGES.get(self.u32(self.STAGE_KIND)),
+                      tuple(self.floats(fp + self.ecb + 8 * i, 2) for i in range(4)),
                       self.blast_zone(), ko_speed)
 
     def blast_zone(self):
         """(left, right, top, bottom) of the current stage, or None."""
-        dx, dy = self.floats(STAGE_INFO + 0x10, 2)         # the camera offset moves it too
-        left, right, top, bottom = self.floats(STAGE_INFO + 0x74, 4)
+        dx, dy = self.floats(self.STAGE_INFO + 0x10, 2)         # the camera offset moves it too
+        left, right, top, bottom = self.floats(self.STAGE_INFO + 0x74, 4)
         if not (left < right and bottom < top):
             return None
         return (left + dx, right + dx, top + dy, bottom + dy)
@@ -304,10 +327,10 @@ class Melee:
         values = {}
         for name, offset in ATTRIBUTES.items():
             if name == "max_jumps":
-                values[name] = self.u32(fp + offset)
+                values[name] = self.attribute(fp, offset, "I")
             else:
-                values[name] = self.floats(fp + offset)[0]
+                values[name] = self.attribute(fp, offset)
         for name in ("squat", "land", "nair", "fair", "bair", "uair", "dair"):
             values[name] = int(round(values[name]))
-        values["air_accel"] += self.floats(fp + 0x174)[0]        # stick part + base part
+        values["air_accel"] += self.attribute(fp, 0x174)        # stick part + base part
         return Stats(**values)

@@ -244,7 +244,7 @@ def make_panel(args, on_close):
     aspect.setEnabled(not args.auto_shape)
     auto.toggled.connect(toggle_auto)
 
-    choice("Overlay Covers", "cover", (("Game", "game"), ("Dolphin Window", "window"), ("Screen", "screen")), sizing)
+    choice("Overlay Covers", "cover", (("Game", "game"), ("Game Window", "window"), ("Screen", "screen")), sizing)
     number("Window Width (%)", "window_width", 25.0, 300.0, 0.5, form=sizing)
     number("Window Height (%)", "window_height", 25.0, 300.0, 0.5, form=sizing)
     number("Window Right (px)", "window_x", -4000, 4000, form=sizing)
