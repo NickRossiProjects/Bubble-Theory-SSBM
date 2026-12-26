@@ -24,6 +24,9 @@ def is_grab(char, chain):
 
 
 OUT_OF_SHIELD = [[212], [63]]          # grab, jump-cancelled up smash
+# Jigglypuff and Kirby jump again and again in midair. These are the states of those jumps, and the frame of one
+# from which the next can come out (measured with Jigglypuff in replays; the game itself says when it is that far).
+MULTIJUMPERS, MULTIJUMP, JUMP_AGAIN = (C.JIGGLYPUFF, C.KIRBY), range(341, 346), 28
 # Jigglypuff's Rest is one of four states (facing x ground/air); only one was recorded.
 REST_ALIASES = {369: 371, 370: 371, 372: 371}
 

@@ -1533,3 +1533,50 @@ def test_team_colours_are_a_choice(monkeypatch):
     box.setCurrentText("Team Colors")
     source.next()
     assert source.hues[3] == ("blue", 1)
+
+
+PUFF = melee.Character.JIGGLYPUFF
+
+
+def test_midair_jumps_get_weaker():
+    """The rise on the first frame of each, as measured in replays."""
+    planner = reach.Planner(player(PUFF, 29, False, y=30), stats.FALLBACK[PUFF], 5, reach.ALL, reach.Canvas(5, 1.0))
+    assert [round(planner.midair_jump(left), 3) for left in (5, 4, 3, 2, 1)] == [1.586, 1.526, 1.406, 1.296, 1.186]
+    tops = [np.flatnonzero((reach.compute(player(PUFF, 29, False, y=30, jumps_left=left), 7) <= 7).any(1)).max()
+            for left in (0, 1, 2, 3, 4, 5)]
+    assert tops == sorted(tops) and tops[1] > tops[0] and tops[5] > tops[1] + 2
+
+
+def test_the_next_midair_jump_has_to_wait():
+    def shape(frame, left=3, **more):
+        p = memory.Fighter(character=PUFF, action=melee.Action(342), action_frame=frame, facing=True, on_ground=False,
+                           position=melee.gamestate.Position(0.0, 30.0), jumps_left=left, speed_y_self=0.5)
+        for name, value in more.items():
+            setattr(p, name, value)
+        return reach.compute(p, 7) <= 7
+    assert (shape(5) == shape(5, left=0)).all()                      # none for now
+    assert shape(27).sum() > shape(27, left=0).sum()                 # and then on the very next frame
+    assert (shape(25, jump_wait=1) == shape(27)).all()               # the game's own word goes first
+    assert (shape(25, jump_wait=20) == shape(25, left=0)).all()
+
+
+def test_midair_jumps_are_read_from_the_game():
+    game = fake(fighters=((1, melee.Character.KIRBY, 0.0), (2, melee.Character.FOX, 20.0)), action=341)
+    fp, read, ready = game.fighter(1), game.read, [0]
+    table = {0x80700100 + 0x14 + 4 * k: struct.pack(">f", v) for k, v in enumerate((2.0, 1.5, 1.0, 0.75, 0.5))}
+
+    def patched(a, n):
+        if a == fp + 0x2D0:
+            return struct.pack(">I", 0x80700100)
+        if a == 0x80700114 and n == 20:
+            return b"".join(table.values())
+        if a == fp + 0x2200:
+            return struct.pack(">I", ready[0])
+        if a == fp + 0x894:
+            return struct.pack(">3f", 10.0, 0.0, 1.0)
+        return read(a, n)
+    game.read = patched
+    assert game.stats_at(fp).air_jumps == (2.0, 1.5, 1.0, 0.75, 0.5) and game.stats_at(game.fighter(2)).air_jumps == ()
+    assert game.player(1).jump_wait == 18 and game.player(2).jump_wait is None
+    ready[0] = 1
+    assert game.player(1).jump_wait == 1

@@ -59,6 +59,7 @@ with open(os.path.join(os.path.dirname(melee.__file__), "actiondata.csv")) as f:
 class Fighter(melee.PlayerState):
     """A character as read from the game, with what melee.PlayerState has no room for."""
     lag_left = None            # frames until a laggy landing or a throw is over
+    jump_wait = None           # Jigglypuff and Kirby: frames until they can jump again, during a midair jump
 
 
 class Melee:
@@ -138,6 +139,9 @@ class Melee:
                 player.lag_left = max(round((moves.LANDING_FRAMES - shown) / rate), 0)
             elif action_id in moves.THROWS and char in moves.THROW_LENGTH:
                 player.lag_left = moves.throw_left(char, action_id, shown, rate)
+        if char in moves.MULTIJUMPERS and action_id in moves.MULTIJUMP:
+            ready = self.u32(fp + 0x2200)                  # set by the animation
+            player.jump_wait = 1 if ready else max(moves.JUMP_AGAIN - int(shown), 1)
         return player
 
     def teams(self, ports):
@@ -351,4 +355,8 @@ class Melee:
         for name in ("squat", "land", "nair", "fair", "bair", "uair", "dair"):
             values[name] = int(round(values[name]))
         values["air_accel"] += self.floats(fp + 0x174)[0]        # stick part + base part
+        if self.u32(fp + 0x04) in (c.value for c in moves.MULTIJUMPERS):
+            table = self.u32(fp + 0x2D0)
+            if self.valid(table):
+                values["air_jumps"] = self.floats(table + 0x14, 5)
         return Stats(**values)

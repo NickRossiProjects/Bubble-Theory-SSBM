@@ -32,9 +32,10 @@ class Stats:
     bair: int
     uair: int
     dair: int
+    air_jumps: tuple = ()  # Jigglypuff and Kirby: the speed each of their midair jumps starts with, before gravity
 
 
-NAMES = [f.name for f in fields(Stats)]
+NAMES = [f.name for f in fields(Stats) if f.name != "air_jumps"]
 
 #             walk fric  dash run sq full  hop   dj  j  grav  fall accel air   ff  lvx lvy land n  f  b  u  d
 _TABLE = {
@@ -55,3 +56,4 @@ for _char in (C.MARIO, C.DK, C.KIRBY, C.BOWSER, C.LINK, C.YLINK, C.NESS, C.POPO,
     _TABLE[_char] = _TABLE[C.DOC]
 CHARACTERS = tuple(_TABLE)
 FALLBACK = {c: Stats(*v) for c, v in _TABLE.items()}
+FALLBACK[C.JIGGLYPUFF].air_jumps = 1.65, 1.59, 1.47, 1.36, 1.25        # measured in replays

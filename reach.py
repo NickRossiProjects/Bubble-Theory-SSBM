@@ -38,7 +38,6 @@ LEDGE_JUMPS = (260, 262)          # the climb before a ledge jump leaves the led
 # Frames before a ledge jump is airborne: (under 100%, 100% and over). Others are estimates.
 LEDGE_JUMP_TIME = {C.FOX: (14, 19), C.FALCO: (14, 18), C.MARTH: (11, 18), C.CPTFALCON: (11, 18)}
 DEAD = range(0, 11)
-MULTIJUMP = range(341, 346)          # Jigglypuff's and Kirby's extra jumps
 HELD = frozenset(range(223, 233)) | frozenset(range(239, 244))     # grabbed or being thrown
 SHINE = range(360, 370)
 LANDING_SPECIAL_LAG = 10        # after an air dodge
@@ -300,7 +299,15 @@ class Planner:
 
     # -- movement ------------------------------------------------------------
 
-    def fly(self, x, y, vx, vy, t0, drift, floor, fast_at=None, jump_at=None, floating=False):
+    def midair_jump(self, jumps):
+        """The speed of a midair jump on its first frame, with this many left. Jigglypuff's and Kirby's get weaker."""
+        s = self.s
+        if not s.air_jumps:
+            return s.full_vy * s.dj_mult
+        used = min(max(s.max_jumps - 1 - jumps, 0), len(s.air_jumps) - 1)
+        return s.air_jumps[used] - s.gravity
+
+    def fly(self, x, y, vx, vy, t0, drift, floor, fast_at=None, jump_at=None, floating=False, jump_speed=0.0):
         """Positions from frame t0 to the end of the window, and the landing frame."""
         s, W = self.s, self.window
         path = np.full((W + 1, 2), (x, y), float)
@@ -310,7 +317,7 @@ class Planner:
             if floating:
                 vy = 0.0
             elif jump_at == t:
-                vy = s.full_vy * s.dj_mult
+                vy = jump_speed
             elif fast_at is not None and t >= fast_at and vy <= 0:
                 vy = -s.fast_fall
             else:
@@ -413,13 +420,17 @@ class Planner:
             lag = max(int(lag / 2), 1) if own[1] else lag            # assumes an L-cancel
         return max(int(lag) - 1, 0)                                  # touching down is the first of them
 
-    def airborne(self, x, y, vx, vy, t0, floor, jumps, face, drift, act_from=None, move=None):
-        """Everything from an airborne state: aerials, double jump, fast fall, landing."""
+    def airborne(self, x, y, vx, vy, t0, floor, jumps, face, drift, act_from=None, move=None, jump_wait=1):
+        """Everything from an airborne state: aerials, double jump, fast fall, landing.
+
+        jump_wait: the first frame a midair jump can come out, if it is later than anything else.
+        """
         act_from = t0 if act_from is None else act_from
         W = self.window
         variants = [{}]
         if "doublejump" in self.on and jumps > 0:
-            variants += [{"jump_at": t} for t in range(act_from + 1, W, self.sample)]
+            speed = self.midair_jump(jumps)
+            variants += [{"jump_at": t, "jump_speed": speed} for t in range(max(act_from + 1, jump_wait), W, self.sample)]
         if "fastfall" in self.on:
             variants += [{"fast_at": t} for t in range(t0 + 1, W, self.sample)]
         for extra in variants:
@@ -551,7 +562,7 @@ class Planner:
         """Let go, double jump, air dodge onto the stage."""
         s, f = self.s, self.face
         top = max(-self.p.position.y, 0.0)
-        height, vy, frames = -1.0, s.full_vy * s.dj_mult, 0
+        height, vy, frames = -1.0, self.midair_jump(s.max_jumps - 1), 0
         while height < top:
             if vy <= 0:
                 return                     # the double jump alone does not clear the ledge
@@ -735,7 +746,7 @@ class Planner:
         if blaster is not None:
             wait = max(wait, blaster[0])
         rows = frames_of(p.character, action)
-        jumping = p.character in (C.JIGGLYPUFF, C.KIRBY) and action in MULTIJUMP
+        jumping = p.character in moves.MULTIJUMPERS and action in moves.MULTIJUMP
         if rows and action != SHIELD_STUN and not jumping and not shine and not ledge and blaster is None and action != 42 and action not in moves.LAGGY_LANDINGS:
             now = p.action_frame
             free = next((i for i in sorted(rows) if i > now and rows[i]["iasa"]), max(rows) + 1)
@@ -768,10 +779,13 @@ class Planner:
             self.on_ground(wait, shielding)
         else:
             floor = None if p.off_stage or p.position.y < 0 else -p.position.y
-            vy = p.speed_y_self
+            vy, again = p.speed_y_self, 1
+            if jumping:
+                again = getattr(p, "jump_wait", None)
+                again = max(moves.JUMP_AGAIN - p.action_frame, 1) if again is None else again
             for drift in (-1, 0, 1):
                 self.airborne(0, 0, p.speed_air_x_self, vy, 0, floor, p.jumps_left, self.face,
-                              drift, act_from=wait, move=(action, p.action_frame))
+                              drift, act_from=wait, move=(action, p.action_frame), jump_wait=again)
         return wait
 
     # -- painting ------------------------------------------------------------
