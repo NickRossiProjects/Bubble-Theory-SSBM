@@ -1,8 +1,15 @@
 BUBBLE THEORY
 
-Keep this folder together and open "Bubble Theory" inside it. Start Slippi Dolphin and a match, a replay or
-training mode, before or after: the overlay opens once a game is running. Run Dolphin windowed or borderless.
-It draws nothing online.
+Keep the folder together and open "Bubble Theory". Start an offline match, training or replay
+in Slippi Dolphin or Melee Unlocked (Windows x64 Source Port). Use windowed or borderless mode.
+The overlay stays blank online. No game files are included or modified.
+
+Melee Unlocked support is limited to verified game DLLs from 1.0.85, 1.1.10 and 1.1.11.
+Updated or customized builds can differ even with the same version number.
+Dolphin takes priority when both are running. To select one explicitly, run
+"Bubble Theory.exe" --backend unlocked
+or
+"Bubble Theory.exe" --backend dolphin
 
 The first time, Windows may say it "protected your PC", because the program is not signed. If you downloaded it
 from the project's own GitHub page, choose More info, then Run anyway.

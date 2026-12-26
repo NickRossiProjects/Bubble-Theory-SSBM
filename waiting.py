@@ -1,4 +1,4 @@
-"""The small window shown until Slippi Dolphin is running a game, and a way to show errors without a console."""
+"""The small window shown until a game is running, and a way to show errors without a console."""
 import sys
 import traceback
 from datetime import datetime
@@ -10,7 +10,7 @@ LOG = Path.home() / ".bubble-theory" / "error.log"
 def wait_for_game(connect, title, every=1000, at_once=True):
     """Whatever connect() returns once it works, or None if the window is closed first.
 
-    at_once: False right after a game has closed, to give Dolphin a moment to go.
+    at_once: False right after a game has closed, to give the game a moment to go.
     connect: raises SystemExit with a sentence for the user while there is nothing to connect to.
     """
     import shiboken6
@@ -21,15 +21,15 @@ def wait_for_game(connect, title, every=1000, at_once=True):
             return connect(), ""
         except SystemExit as e:
             return None, str(e)
-        except (RuntimeError, OSError):            # Dolphin is still starting, or just closed
-            return None, "Dolphin is open, but its game is not ready yet."
+        except (RuntimeError, OSError):            # Still starting, or just closed
+            return None, "The game is open, but its game is not ready yet."
 
     found, why = attempt() if at_once else (None, "The last game closed.")
     if found:
         return found
     box = QtWidgets.QDialog()
     box.setWindowTitle(title)
-    head = QtWidgets.QLabel("Waiting for Slippi Dolphin")
+    head = QtWidgets.QLabel("Waiting for a game")
     font = head.font()
     font.setPointSizeF(font.pointSizeF() * 1.4)
     font.setBold(True)

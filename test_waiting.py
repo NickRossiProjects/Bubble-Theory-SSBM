@@ -53,10 +53,17 @@ def test_errors_are_shown_and_kept(monkeypatch, tmp_path):
 def test_self_test(monkeypatch, tmp_path):
     import sys
     import types
-    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
-    monkeypatch.setitem(sys.modules, "dolphin_memory_engine", types.SimpleNamespace(is_hooked=lambda: False))
     out = tmp_path / "out.txt"
-    assert overlay.self_test(out) and "FAILED" not in out.read_text() and "heatmap ok" in out.read_text()
+    if sys.platform == "win32":
+        # Previous tests may have initialized Qt offscreen. Window discovery needs real HWNDs.
+        import subprocess
+        monkeypatch.setenv("QT_QPA_PLATFORM", "windows")
+        subprocess.run([sys.executable, overlay.__file__, "--self-test", str(out)], check=True, timeout=60)
+    else:
+        monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+        monkeypatch.setitem(sys.modules, "dolphin_memory_engine", types.SimpleNamespace(is_hooked=lambda: False))
+        assert overlay.self_test(out)
+    assert "FAILED" not in out.read_text() and "heatmap ok" in out.read_text()
 
 
 def test_stays_open_between_games(monkeypatch):
