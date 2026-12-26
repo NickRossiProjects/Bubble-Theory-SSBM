@@ -2,6 +2,8 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.85** In a teams match everyone gets a color of their team: red and orange, blue and blue-purple, or green and
+  yellow-green. Set Colors to Port Colors to keep the port colors.
 - **v33.81** A hit with hardly any knockback, such as Luigi's weak up B, no longer crashes the overlay or leaves old
   drawings on screen while Show Full DI Range is on.
 - **v33.80** The SLP Analyzer is part of Bubble Theory now: press Analyze Replays under Player Bubble, or while it waits for

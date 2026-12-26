@@ -36,6 +36,8 @@ The colored area is everywhere a character could hit within **Frames Ahead** (7 
 
 - **One character:** red is soonest, yellow is latest.
 - **Several characters:** each has its port color, stronger where it is sooner.
+- **Teams:** each has a color of their team instead. Red team is red and orange, blue team is blue and blue-purple, and
+  green team is green and yellow-green. Set **Colors** to *Port Colors* to keep the port colors.
 - **Purple:** grabs.
 
 Each spot is one movement (such as a dash, wavedash or jump) followed by one attack. A clear spot means none of those
@@ -45,6 +47,7 @@ reach it, not that it is safe.
 |---|---|
 | **Ports** | whose reach to show |
 | **Reach** | *Show Overlap Only*: where both characters can hit. *Show Exclusion Only*: where one can and the other cannot |
+| **Colors** | *Team Colors*: in a teams match, everyone gets a color of their team. *Port Colors*: always by port |
 | **Contrast** | how strongly early and late frames differ. *Border-High* adds an edge that stands out on any stage |
 | **Outline/Fill** | show the edge, the inside, or both |
 | **Moves Counted** | leave out attacks or ways of moving, for example to see up smash alone, or only grabs |

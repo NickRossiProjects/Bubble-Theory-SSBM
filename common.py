@@ -9,7 +9,7 @@ import reach
 from version import VERSION                     # noqa: F401
 
 # The earliest frames in --contrast high when several characters are on screen.
-EARLY_COLOURS = {1: (255, 70, 200), 2: (40, 225, 240), 3: (255, 125, 20), 4: (190, 245, 50)}
+EARLY_COLOURS = {1: (255, 70, 200), 2: (40, 225, 240), 3: (255, 112, 20), 4: (190, 245, 50)}
 # No DI, the two strongest DI choices, the stick as held now, and the path once DI is done.
 DI_COLOURS = {"none": (255, 255, 255), "max": (150, 154, 164), "stick": (255, 240, 0),
               "path": (255, 90, 200),                  # pink
@@ -23,6 +23,24 @@ SMOOTH_WINDOW = 10                    # longest look-ahead with finer edges; a l
 ALPHA = 110                            # the heatmap and the inside of the bubble at 100% opacity, 0-255
 USUAL = {"alpha": 70, "di_opacity": 90, "range_opacity": 90, "bubble_opacity": 70}       # percent
 PORT_COLOURS = {1: (235, 55, 55), 2: (60, 125, 255), 3: (245, 195, 30), 4: (45, 200, 90)}
+# In teams: the team's own colour, then neighbours of it, so that who is with whom shows. A third is for three on one.
+TEAM_COLOURS = {"red": ((235, 45, 55), (255, 112, 20), (255, 100, 130)),
+                "blue": ((35, 130, 255), (115, 85, 255), (40, 205, 240)),
+                "green": ((30, 185, 80), (155, 222, 35), (30, 190, 160))}
+TEAM_EARLY = {"red": ((255, 105, 95), (255, 175, 50), (255, 170, 190)),
+              "blue": ((40, 225, 240), (165, 150, 255), (150, 245, 255)),
+              "green": ((90, 255, 150), (215, 255, 85), (120, 255, 225))}
+HUES = {**PORT_COLOURS, **{(team, k): c for team, cs in TEAM_COLOURS.items() for k, c in enumerate(cs)}}
+EARLY = {**EARLY_COLOURS, **{(team, k): c for team, cs in TEAM_EARLY.items() for k, c in enumerate(cs)}}
+
+
+def hues(teams):
+    """{port: its key in HUES}, from {port: team}: the port itself outside of teams."""
+    out = {port: port for port in PORT_COLOURS}
+    for team in TEAM_COLOURS:
+        for k, port in enumerate(sorted(p for p, t in teams.items() if t == team)):
+            out[port] = team, min(k, 2)
+    return out
 
 
 def add_arguments(ap):
@@ -69,6 +87,8 @@ def add_arguments(ap):
     ap.add_argument("--disable", nargs="+", default=[], metavar="OPTION",
                     choices=reach.OPTIONS + ("all",),
                     help="turn off: " + " ".join(reach.OPTIONS) + " all")
+    ap.add_argument("--colours", choices=("team", "port"), default="team",
+                    help="in teams matches: a colour of their team for everyone (default), or their port's")
     ap.add_argument("--contrast", choices=("normal", "high", "bands", "border"), default="normal",
                     help="how strongly early and late frames differ; border: like high, with an edge that stands out on any stage")
     ap.add_argument("--show", choices=("fill", "outline", "both"), default="both",
@@ -182,7 +202,7 @@ def _ramp(t, stops):
 
 
 def colour_table(window, style, port=None, alpha=110):
-    """RGBA for each frame 1..window. port=None means only one character is on screen."""
+    """RGBA for each frame 1..window. port: a key of HUES, or None if only one character is on screen."""
     t = np.linspace(0, 1, window)
     if style == "bands":
         t = np.minimum((t * 4).astype(int), 3) / 3
@@ -194,12 +214,12 @@ def colour_table(window, style, port=None, alpha=110):
             stops = [(255, 0, 0, a * 1.5), (255, 140, 0, a * 1.25),
                      (255, 245, 60, a), (40, 110, 255, a * .7)]
     else:
-        base = np.array(PORT_COLOURS[port], float)
+        base = np.array(HUES[port], float)
         light, dark = base + (255 - base) * .6, base * .45
         if style == "normal":
             stops = [(*base, a * 1.2), (*light, a * .8)]
         else:
-            stops = [(*EARLY_COLOURS[port], a * 1.5), (*base, a * 1.35), (*base, a * .8),
+            stops = [(*EARLY[port], a * 1.5), (*base, a * 1.35), (*base, a * .8),
                      (*dark, a * .5)]
     lut = np.zeros((window + 2, 4), np.uint8)          # ends stay transparent
     lut[1:window + 1] = np.clip(_ramp(t, stops), 0, 255).astype(np.uint8)
@@ -260,7 +280,7 @@ def heat_rgba(grid, window, style, port=None, alpha=110, show="fill", width=3, g
     if k > 1:
         img = cv2.copyTo(_bytes(img), area).view(np.uint32)[..., 0]       # trim the stair steps off the fill
     if show != "fill" or strong:
-        edges.append((area, (255, 60, 40) if port is None else PORT_COLOURS[port]))
+        edges.append((area, (255, 60, 40) if port is None else HUES[port]))
         if grabs is not None:
             edges.append((_finer(grabs <= window, k), GRAB_COLOUR))
     width = round(width * k)                              # width counts grid pixels

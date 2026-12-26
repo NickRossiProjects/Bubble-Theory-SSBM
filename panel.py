@@ -262,6 +262,10 @@ def fill(panel, scroll, args):
     content.findChild(QtWidgets.QComboBox, "region").setToolTip(
         "Overlap: where both characters can hit. Exclusion: where one can and the other cannot.")
 
+    choice("Colors", "colours", (("Team Colors", "team"), ("Port Colors", "port")), heat)
+    content.findChild(QtWidgets.QComboBox, "colours").setToolTip(
+        "Team Colors: in a teams match, everyone gets a color of their team. Other matches always use port colors")
+
     choice("Contrast", "contrast", (("Normal", "normal"), ("High", "high"), ("Bands", "bands"),
                                     ("Border-High", "border")), heat)
 

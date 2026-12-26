@@ -29,11 +29,14 @@ STAGE_POINTS, STAGE_LINES = 0x804D64B8, 0x804D64BC   # pointers to the stage col
 FIGHTER_HITBOXES, FIGHTER_HITBOX_SIZE = 0x914, 0x138    # the same layout as an item's, packed tighter
 FLOOR_LINE = 0x83C                # fighter: the line last stood on
 LINE_ENABLED, LINE_HIDDEN = 1 << 16, 1 << 18
+TEAMS = 0x8046DB70                # whether this match is played in teams (u8), in the rules it was started with
 COMMON = 0x804D6554               # pointer to the game's shared physics constants
 
 # Allow-list, so anything unknown (including Slippi online, mode 8) draws nothing.
 OFFLINE_MODES = {0x02: "versus", 0x0E: "debug/replay", 0x1C: "training", 0x2B: "event"}
 LEDGES = {0x0A: 56.0, 0x0C: 63.35, 0x10: 87.75, 0x1C: 77.27, 0x24: 68.4, 0x25: 85.57}
+
+TEAM_NAMES = "red", "blue", "green"
 
 Camera = namedtuple("Camera", "eye interest fov wide", defaults=(False,))
 UnknownAction = namedtuple("UnknownAction", "value name")
@@ -136,6 +139,13 @@ class Melee:
             elif action_id in moves.THROWS and char in moves.THROW_LENGTH:
                 player.lag_left = moves.throw_left(char, action_id, shown, rate)
         return player
+
+    def teams(self, ports):
+        """{port: "red", "blue" or "green"} for those of these ports that are playing, or {} if it is not a teams match."""
+        if self.u8(TEAMS) != 1:
+            return {}
+        found = {port: self.u8(fp + 0x61B) for port in ports if (fp := self.fighter(port))}
+        return {port: TEAM_NAMES[team] for port, team in found.items()} if all(t < 3 for t in found.values()) else {}
 
     def fighter(self, port, follower=False):
         """Address of the port's active fighter (or of Nana), or None."""

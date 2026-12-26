@@ -508,6 +508,8 @@ class Source:
         self.trail = trail.Trail()              # true combos that happened
         self.contacts = {}                      # attacker -> (move, its frame when it last connected)
         self.verdicts = {}                      # stunned character -> (verdict, words)
+        self.teams = {}, 0                      # who is on which team, and the frame that was read on
+        self.hues = common.hues({})             # {port: its colour, as a key of common.HUES}
         self.stuns = []                         # (port, player, frames left, kind)
         self.overlap = None                     # the last overlap or exclusion drawn: (what it was made from, pictures)
         self.overlapping = None                 # whether there is any, or None when it is not asked for
@@ -566,6 +568,11 @@ class Source:
                         boxes[port, 1] = g.hitboxes(port, follower=True)
         self.falling = live
         count = g.frames()
+        teams = g.teams((1, 2, 3, 4))
+        if not teams or count < self.teams[1]:                 # another match
+            self.teams = {}, 0
+        self.teams = {**self.teams[0], **teams}, count         # whoever is out of stocks keeps their colour from passing on
+        self.hues = common.hues(self.teams[0] if a.colours == "team" else {})
         self.steady = began == count           # the game did not move on while it was being read
         return (cam, players, launches, boxes, count) if cam and players else None
 
@@ -599,7 +606,7 @@ class Source:
                 common.line_width(a), a.grab_colour, common.moves_off(a),
                 common.detail(a), a.display, "all" if a.display == "bubble" else a.region, frozenset(a.ports),
                 tuple((b, b.port(), b.spans()) for b in (self.one, self.two)
-                      if b.port() and b.kind == "time"))
+                      if b.port() and b.kind == "time"), tuple(self.hues.items()))
 
     def choices(self, launch):
         """The paths to draw. In hitlag: as they hold the stick now, and without DI if that is asked for or the same."""
@@ -688,7 +695,8 @@ class Source:
 
     def render(self, players, launches, settings):
         window, enabled, cell, contrast, alpha, show, width, purple, off, detail, *rest = settings
-        display, region, shown, timed = rest
+        display, region, shown, timed, hues = rest
+        hues = dict(hues)
         several = len({k[0] for k, *_ in players if k[0] in shown}) > 1
 
         def one(player):
@@ -717,7 +725,7 @@ class Source:
                     return port, cached[1], p, cached[2]
                 grid, grabs = common.select(grid, grabs, purple)
                 image, *place = common.heat_rgba(grid, window, contrast,
-                                                 port[0] if several else None, alpha,
+                                                 hues[port[0]] if several else None, alpha,
                                                  show, width, grabs, detail, crop_only=True,
                                                  soft=common.soft(window))
                 cached = self.cache[port] = (key, image, place)
@@ -744,7 +752,7 @@ class Source:
                     port, _, *grids = held[k]
                     shared = common.contested(reaches, k, window, cell)
                     grid, grabs = (g if g is None else np.where(shared, reach.NEVER, g).astype(g.dtype) for g in grids)
-                    return port, common.heat_rgba(grid, window, contrast, port[0] if several else None, grabs=grabs, **look)
+                    return port, common.heat_rgba(grid, window, contrast, hues[port[0]] if several else None, grabs=grabs, **look)
                 pictures = dict(self.workers.map(left_over, range(len(held))))
             self.overlap = key, pictures
         pictures = self.overlap[1]
@@ -979,7 +987,7 @@ def make_widget(source, args, pid=None):
                         painter.drawPath(edge[0])
                 quick, typical, state = b.bubble
                 # Two bubbles are told apart by port colour, one keeps red and amber.
-                colours = (bubble.COLOURS if len(showing) == 1 else [common.PORT_COLOURS[b.port()]] * 2)
+                colours = (bubble.COLOURS if len(showing) == 1 else [common.HUES[source.hues[b.port()]]] * 2)
                 paths = []
                 for points in (quick, typical):
                     path = QtGui.QPainterPath()
@@ -1015,7 +1023,7 @@ def make_widget(source, args, pid=None):
                     box = text.boundingRect().adjusted(-4, -4, 4, 4)
                     text.translate(max(x - box.left(), 0) + min(x + pw - box.right(), 0),
                                    max(y - box.top(), 0) + min(y + ph - box.bottom(), 0))
-                    tint = bubble.COLOURS[i] if len(showing) == 1 else common.PORT_COLOURS[b.port()]
+                    tint = bubble.COLOURS[i] if len(showing) == 1 else common.HUES[source.hues[b.port()]]
                     painter.strokePath(text, QtGui.QPen(QtGui.QColor(0, 0, 0), 5, QtCore.Qt.SolidLine,
                                                         QtCore.Qt.RoundCap, QtCore.Qt.RoundJoin))
                     painter.fillPath(text, QtGui.QColor(*(round(c + (255 - c) * .35) for c in tint)))
@@ -1245,7 +1253,7 @@ def make_widget(source, args, pid=None):
             on = {b.port(): b for b in showing}
             named = [l for l in layers if l[0][0] in args.ports or l[0][0] in on]
             for row, ((port, _), _, player, _) in enumerate(named):
-                text, tint = f"P{port} {player.character.name}", common.PORT_COLOURS[port]
+                text, tint = f"P{port} {player.character.name}", common.HUES[source.hues[port]]
                 if args.display != "bubble" and port in args.ports:
                     text += f"  {args.window}f"
                 if port in on and on[port].bubble[2] is not None:

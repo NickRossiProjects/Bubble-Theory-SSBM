@@ -1460,3 +1460,76 @@ def test_an_error_while_drawing_ends_there(monkeypatch, tmp_path):
     source.lines, w.failed = lines, False                   # and the next frame is drawn as usual
     w.grab()
     assert not w.failed and w.sheet
+
+
+def in_teams(teams, on=1):
+    """A match with these teams by port: 0 red, 1 blue, 2 green."""
+    chars = melee.Character.FOX, melee.Character.MARTH, melee.Character.SHEIK, melee.Character.LUIGI
+    game = fake(fighters=[(port, chars[port - 1], port * 30.0 - 75) for port in teams])
+    read, spots = game.read, {game.fighter(port) + 0x61B: team for port, team in teams.items()}
+    game.read = lambda a, n: bytes([on]) if a == memory.TEAMS else bytes([spots[a]]) if a in spots and n == 1 else read(a, n)
+    return game
+
+
+def test_teams_are_read():
+    assert in_teams({1: 1, 2: 0, 4: 2}).teams((1, 2, 3, 4)) == {1: "blue", 2: "red", 4: "green"}
+    assert in_teams({1: 1, 2: 0}, on=0).teams((1, 2)) == {}
+    assert in_teams({1: 1, 2: 9}).teams((1, 2)) == {}               # not something that could be a team
+
+
+def test_teammates_get_neighbouring_colours():
+    assert common.hues({}) == {1: 1, 2: 2, 3: 3, 4: 4}
+    assert common.hues({1: "blue", 2: "red", 3: "blue", 4: "red"}) == {
+        1: ("blue", 0), 2: ("red", 0), 3: ("blue", 1), 4: ("red", 1)}
+    assert common.hues({1: "green", 2: "green", 3: "red", 4: "green"})[4] == ("green", 2)
+    assert set(common.EARLY) == set(common.HUES)
+
+
+@pytest.mark.parametrize("contrast", ["normal", "high", "bands", "border"])
+@pytest.mark.parametrize("region", ["all", "exclusion"])
+def test_the_heatmap_is_in_team_colours(contrast, region):
+    args = overlay.parse(["--delay", "0", "--contrast", contrast, "--region", region, "--no-grab-colour", "--window", "4"])
+    game = in_teams({1: 1, 2: 0, 3: 1, 4: 0})
+    source = overlay.Source(game, args)
+    pictures = {port[0]: image for port, image, *_ in source.next()[1]}
+    mean = {port: i[i[..., 3] > 0][:, :3].mean(0) for port, i in pictures.items()}
+    for blue, red in ((1, 2), (3, 4)):
+        assert mean[blue].argmax() == 2 and mean[red].argmax() == 0
+    for one, other in ((1, 3), (2, 4)):                                              # and teammates differ
+        assert np.linalg.norm(mean[one] - mean[other]) > 20
+    game.teams = lambda ports: {}                                                    # a new match without teams
+    port, image, *_ = source.next()[1][2]
+    assert image[image[..., 3] > 0][:, :3].mean(0).argmin() == 2                     # port 3 is yellow again
+
+
+def test_a_teammate_keeps_their_colour():
+    game, now = in_teams({1: 1, 2: 0, 3: 1, 4: 0}), [500]
+    teams, game.frames = game.teams, lambda: now[0]
+    source = overlay.Source(game, overlay.parse(["--delay", "0", "--ports", "3"]))
+    source.next()
+    assert source.hues[3] == ("blue", 1)                                             # even with port 1 unticked
+    game.teams = lambda ports: {p: t for p, t in teams(ports).items() if p != 1}     # port 1 is out of stocks
+    now[0] = 600
+    source.next()
+    assert source.hues[3] == ("blue", 1)
+    now[0] = 10                                                                      # the next match, without them
+    source.next()
+    assert source.hues[3] == ("blue", 0)
+
+
+def test_team_colours_are_a_choice(monkeypatch):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    from PySide6 import QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    args = overlay.parse(["--delay", "0"])
+    source = overlay.Source(in_teams({1: 1, 2: 0, 3: 1, 4: 0}), args)
+    source.next()
+    assert app and source.hues[3] == ("blue", 1)
+    settings = panel.make_panel(args, lambda: None)
+    box = settings.findChild(QtWidgets.QComboBox, "colours")
+    box.setCurrentText("Port Colors")
+    source.next()
+    assert source.hues == common.hues({}) and "colours" in presets.current(args)
+    box.setCurrentText("Team Colors")
+    source.next()
+    assert source.hues[3] == ("blue", 1)
