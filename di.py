@@ -184,7 +184,8 @@ Area = namedtuple("Area", "safe ko marks")
 
 
 def area(launch):
-    """Everywhere they could be during hitstun, over every amount of DI, or None once the DI is decided.
+    """Everywhere they could be during hitstun, over every amount of DI, or None once the DI is decided, or if
+    the hit is too weak for it to matter.
 
     Without the shift from holding the stick as hitlag ends, unless they slide along the ground: then that
     shift is all there is. The same for all of one hit, so it is kept.
@@ -235,7 +236,8 @@ def _area(launch):
             else:
                 lines, run = lines + [run[:-1:4] + run[-1:]] * (len(run) > 1), []       # smooth enough to thin out
         marks[frame] = lines
-    return Area(_outline(where, ~dies), _outline(where, dies), marks)
+    safe, ko = _outline(where, ~dies), _outline(where, dies)
+    return Area(safe, ko, marks) if safe or ko else None      # hardly any knockback: too small to see
 
 
 def _outline(where, use, thick=0.0):

@@ -114,18 +114,22 @@ def wait_for_next(connect, window, every=500):
     return result[0] if result else None
 
 
+def keep(error, title):
+    """Write the details of an error to a file."""
+    try:
+        LOG.parent.mkdir(parents=True, exist_ok=True)
+        LOG.write_text(f"{datetime.now():%Y-%m-%d %H:%M} {title}\n{''.join(traceback.format_exception(error))}", encoding="utf-8")
+    except OSError:
+        pass
+
+
 def report(error, title):
     """Show an error in a window and keep the details in a file. Used when there is no console."""
-    details = "".join(traceback.format_exception(error))
     if isinstance(error, SystemExit):
         text = str(error)
     else:
         text = f"{title} ran into a problem and has to close.\n\n{type(error).__name__}: {error}\n\nDetails: {LOG}"
-        try:
-            LOG.parent.mkdir(parents=True, exist_ok=True)
-            LOG.write_text(f"{datetime.now():%Y-%m-%d %H:%M} {title}\n{details}", encoding="utf-8")
-        except OSError:
-            pass
+        keep(error, title)
     from PySide6 import QtWidgets
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
     QtWidgets.QMessageBox.critical(None, title, text)

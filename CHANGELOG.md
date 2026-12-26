@@ -2,6 +2,8 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.81** A hit with hardly any knockback, such as Luigi's weak up B, no longer crashes the overlay or leaves old
+  drawings on screen while Show Full DI Range is on.
 - **v33.80** The SLP Analyzer is part of Bubble Theory now: press Analyze Replays under Player Bubble, or while it waits for
   Dolphin. Results are used at once, without a restart. It works in the background and pauses while a game is playing.
   Earlier results and replays already read are kept.

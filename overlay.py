@@ -845,6 +845,7 @@ def make_widget(source, args, pid=None):
         seen = None                        # last picture shape detected
         game_closed = False
         placed = None                      # last window rectangle reported
+        failed = False                     # whether an error while drawing has been written down
         painted = None                     # when it was last drawn, and what of
         looking, looked = None, 0.0        # screen grab in progress, and when it started
         watcher = concurrent.futures.ThreadPoolExecutor(1)
@@ -907,6 +908,21 @@ def make_widget(source, args, pid=None):
             self.seen = shape
 
         def paintEvent(self, _):
+            """An error must not leave a painter at work: Qt would crash, or stop clearing what was drawn before."""
+            self.at_work = []
+            try:
+                self.draw()
+            except Exception as error:
+                self.sheet = None                          # it may be half drawn
+                if not self.failed:
+                    self.failed = True
+                    waiting.keep(error, f"Bubble Theory v{common.VERSION}, while drawing")
+            finally:
+                for painter in reversed(self.at_work):
+                    if painter.isActive():
+                        painter.end()
+
+        def draw(self):
             if args.show_frame:            # yellow: the overlay window itself
                 edge = QtGui.QPainter(self)
                 edge.setPen(QtGui.QPen(QtGui.QColor(255, 230, 0), 3))
@@ -918,6 +934,7 @@ def make_widget(source, args, pid=None):
             x, y, pw, ph = adjust(fit(self.width(), self.height(), args.picture_aspect), args)
             camera_aspect = args.camera_aspect or view_aspect(cam)
             painter = QtGui.QPainter(self)
+            self.at_work.append(painter)
             if args.show_frame:            # where the overlay thinks the game picture is
                 painter.setPen(QtGui.QPen(QtGui.QColor(0, 255, 0), 3))
                 painter.drawRect(QtCore.QRectF(x, y, pw, ph).adjusted(1, 1, -2, -2))
@@ -1067,6 +1084,7 @@ def make_widget(source, args, pid=None):
                 layer.setDevicePixelRatio(dense)
                 layer.fill(0)
                 painter = QtGui.QPainter(layer)
+                self.at_work.append(painter)
                 painter.setRenderHint(QtGui.QPainter.Antialiasing)
                 painter.setFont(screen.font())
                 painter.translate(-x - left, -y - top)

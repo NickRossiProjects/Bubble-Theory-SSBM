@@ -1421,3 +1421,42 @@ def test_where_the_sections_live():
     assert head("detail").parent().objectName() == head("sizing").parent().objectName() == "picture_group"
     assert head("detail").isVisible() and head("data_group") is None
     assert box.findChild(QtWidgets.QCheckBox, "stun").text() == "Frames of Stun Remaining" and app
+
+
+def weak_hit(monkeypatch, *options):
+    """Luigi's weak up B: a hit that hardly moves them."""
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    from PySide6 import QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    game = fake(fighters=((1, melee.Character.LUIGI, -5.0), (2, melee.Character.FOX, 20.0)))
+    launch = di.Launch(x=20.0, y=0.5, vx=0.0, vy=0.0, kbx=0.0, kby=0.03, stick_x=0.0, stick_y=0.0, hitlag=3.0, hitstun=1.0,
+                       gravity=0.17, fall=2.6, friction=0.08, decay=0.051, di_degrees=18.0, min_stick=0.29, asdi=3.0, floor=60.0,
+                       ecb=((0, 14.0), (0, 2.0), (3.5, 8.0), (-3.5, 8.0)))
+    game.launch = lambda port, sliding=False: launch if port == 2 else None
+    args = overlay.parse(["--delay", "0", "--rect", "0,0,640,480", "--di-lines", *options])
+    source = overlay.Source(game, args)
+    w = overlay.make_widget(source, args)
+    w.resize(640, 480)
+    w.frame = source.next()
+    return app, source, w, launch
+
+
+def test_a_hit_with_hardly_any_knockback(monkeypatch):
+    _, source, w, launch = weak_hit(monkeypatch, "--di-range")
+    assert di.area(launch) is None and not source.areas and source.lines
+    w.grab()
+    assert not w.failed
+
+
+def test_an_error_while_drawing_ends_there(monkeypatch, tmp_path):
+    """Qt would crash, or stop clearing the last picture, if a painter were left at work."""
+    import waiting
+    monkeypatch.setattr(waiting, "LOG", tmp_path / "error.log")
+    _, source, w, _ = weak_hit(monkeypatch)
+    lines, source.lines = source.lines, [("max", None, 1.0)]
+    for _ in range(3):
+        w.grab()
+    assert w.failed and not any(p.isActive() for p in w.at_work) and "while drawing" in waiting.LOG.read_text()
+    source.lines, w.failed = lines, False                   # and the next frame is drawn as usual
+    w.grab()
+    assert not w.failed and w.sheet
