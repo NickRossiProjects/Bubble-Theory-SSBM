@@ -120,3 +120,26 @@ def test_a_failed_save_is_told(app, monkeypatch):
     monkeypatch.setattr(presets, "write", lambda data: (_ for _ in ()).throw(PermissionError(13, "Permission denied")))
     find(QtWidgets.QPushButton, "preset_save").click()
     assert "Permission denied" in told[0] and find(QtWidgets.QComboBox, "preset").currentText() == "Default" and window and app
+
+
+def test_a_preset_leaves_the_window_as_it_was(app):
+    args = overlay.parse([])
+    presets.save("Heatmap", args)
+    args.display, args.trail = "bubble", True
+    presets.save("Bubble", args)
+    window, find = window_of(args)
+    window.show()
+    tall = window.height()
+    find(QtWidgets.QToolButton, "detail_head").setChecked(True)
+    window.resize(420, 500)
+    app.processEvents()
+    bar, box = window.findChild(QtWidgets.QScrollArea).verticalScrollBar(), find(QtWidgets.QComboBox, "preset")
+    bar.setValue(90)
+    for name in ("Heatmap", "Bubble", "Default"):
+        box.setCurrentText(name)
+        box.activated.emit(box.currentIndex())
+        app.processEvents()
+        assert (window.width(), window.height(), bar.value()) == (420, 500, 90)
+        assert find(QtWidgets.QToolButton, "detail_head").isChecked()
+    find(QtWidgets.QToolButton, "movelist_head").setChecked(False)          # folding still fits it to the settings
+    assert window.height() > 500 and tall

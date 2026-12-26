@@ -53,6 +53,11 @@ with open(os.path.join(os.path.dirname(melee.__file__), "actiondata.csv")) as f:
                     for r in csv.DictReader(f) if r["zeroindex"] == "True"}
 
 
+class Fighter(melee.PlayerState):
+    """A character as read from the game, with what melee.PlayerState has no room for."""
+    lag_left = None            # frames until a laggy landing or a throw is over
+
+
 class Melee:
     def __init__(self, read):
         self.read = read
@@ -109,9 +114,10 @@ class Melee:
         vx, vy = self.floats(fp + 0x80, 2)
         recorded = (moves.REST_ALIASES.get(action_id, action_id)
                     if char == melee.Character.JIGGLYPUFF else action_id)
-        frame = int(self.floats(fp + 0x894)[0]) + ((char.value, recorded) in ZERO_INDEXED)
+        shown, _, rate = self.floats(fp + 0x894, 3)
+        frame = int(shown) + ((char.value, recorded) in ZERO_INDEXED)
         ledge = LEDGES.get(self.u32(STAGE_KIND))
-        return melee.PlayerState(
+        player = Fighter(
             character=char, action=action, action_frame=frame,
             position=melee.gamestate.Position(x, y),
             facing=self.floats(fp + 0x2C)[0] > 0,
@@ -124,6 +130,12 @@ class Melee:
             percent=self.floats(fp + 0x1830)[0],
             jumps_left=max(int(self.stats_at(fp).max_jumps) - self.u8(fp + 0x1968), 0),
         )
+        if 0.1 < rate < 40:
+            if action_id in moves.LAGGY_LANDINGS:          # played faster or slower, to last as long as the lag
+                player.lag_left = max(round((moves.LANDING_FRAMES - shown) / rate), 0)
+            elif action_id in moves.THROWS and char in moves.THROW_LENGTH:
+                player.lag_left = moves.throw_left(char, action_id, shown, rate)
+        return player
 
     def fighter(self, port, follower=False):
         """Address of the port's active fighter (or of Nana), or None."""

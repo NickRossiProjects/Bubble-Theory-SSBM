@@ -3,6 +3,8 @@
 A chain entry is an action ID, (action ID, last frame to play), or ("wait", frames)
 where the game state leading into the hit was never recorded.
 """
+import math
+
 from melee import Character as C
 
 GROUND = [[i] for i in (44, 51, 53, 55, 56, 57, 60, 63, 64, 212)]
@@ -138,6 +140,95 @@ EXTRA_DASH = {C.KIRBY: [[351]]}
 
 def aerials(char):
     return AERIALS + EXTRA_AERIALS.get(char, [])
+
+LAGGY_LANDINGS = (43, 70, 71, 72, 73, 74)         # after an air dodge and similar, and after each aerial
+LANDING_FRAMES = 30.1           # their animations all have this many frames, squeezed or stretched into the lag
+
+# An aerial that lands on one of these frames, first to last, has its own landing lag. Before and after, it auto-cancels
+# into a normal landing. Neutral, forward, back, up and down air. From FightCore, checked against 24,000 landings in
+# replays, which corrected Fox's and Dr. Mario's down air.
+LAGGY = {
+    C.MARIO: ((3, 35), (3, 42), (6, 18), (2, 15), (6, 32)),
+    C.FOX: ((4, 36), (6, 48), (4, 22), (8, 25), (5, 30)),
+    C.CPTFALCON: ((4, 33), (7, 34), (7, 20), (1, 21), (4, 35)),
+    C.DK: ((10, 38), (1, 59), (7, 19), (6, 12), (3, 49)),
+    C.KIRBY: ((10, 37), (10, 37), (6, 27), (11, 16), (18, 47)),
+    C.BOWSER: ((8, 39), (9, 30), (9, 44), (10, 39), (14, 69)),
+    C.LINK: ((4, 31), (1, 50), (1, 28), (5, 55), (13, 64)),
+    C.SHEIK: ((3, 30), (5, 10), (4, 24), (5, 29), (3, 48)),
+    C.NESS: ((5, 26), (8, 29), (10, 24), (8, 26), (20, 28)),
+    C.PEACH: ((3, 35), (16, 38), (6, 22), (7, 21), (12, 39)),
+    C.POPO: ((6, 29), (2, 55), (8, 18), (6, 26), (3, 57)),
+    C.PIKACHU: ((3, 34), (10, 33), (4, 49), (3, 17), (1, 38)),
+    C.SAMUS: ((5, 34), (1, 46), (9, 30), (5, 33), (3, 33)),
+    C.YOSHI: ((3, 35), (4, 35), (10, 32), (5, 32), (16, 49)),
+    C.JIGGLYPUFF: ((6, 28), (7, 33), (9, 24), (9, 36), (5, 41)),
+    C.MEWTWO: ((5, 36), (1, 34), (3, 29), (4, 32), (6, 44)),
+    C.LUIGI: ((3, 35), (2, 19), (6, 18), (2, 15), (6, 23)),
+    C.MARTH: ((6, 24), (1, 26), (1, 31), (5, 26), (6, 47)),
+    C.ZELDA: ((6, 37), (8, 24), (5, 25), (14, 44), (1, 39)),
+    C.YLINK: ((4, 31), (1, 46), (1, 28), (5, 55), (13, 64)),
+    C.DOC: ((3, 35), (3, 42), (6, 18), (2, 15), (6, 32)),
+    C.FALCO: ((4, 36), (6, 48), (4, 22), (8, 25), (5, 29)),
+    C.PICHU: ((3, 34), (10, 33), (4, 49), (4, 17), (1, 38)),
+    C.GAMEANDWATCH: ((3, 44), (3, 44), (10, 39), (7, 39), (6, 49)),
+    C.GANONDORF: ((4, 25), (7, 33), (7, 18), (1, 21), (4, 35)),
+    C.ROY: ((7, 31), (1, 29), (1, 33), (5, 29), (7, 54)),
+}
+LAGGY[C.NANA] = LAGGY[C.POPO]
+
+
+# How long each throw takes, on a character of middling weight: forward, back, up and down. Some are quicker on light
+# characters. From FightCore, checked against replays. Donkey Kong's forward throw is him lifting them.
+THROWS = range(219, 223)
+THROW_LENGTH = {
+    C.MARIO: (27, 66, 39, 39),
+    C.FOX: (33, 38, 38, 43),
+    C.CPTFALCON: (39, 49, 43, 39),
+    C.DK: (19, 39, 43, 59),
+    C.KIRBY: (61, 49, 79, 87),
+    C.BOWSER: (59, 39, 43, 39),
+    C.LINK: (39, 39, 49, 49),
+    C.SHEIK: (47, 47, 57, 57),
+    C.NESS: (52, 52, 55, 49),
+    C.PEACH: (33, 49, 49, 64),
+    C.POPO: (49, 39, 59, 49),
+    C.PIKACHU: (43, 49, 43, 47),
+    C.SAMUS: (41, 41, 41, 41),
+    C.YOSHI: (39, 43, 43, 43),
+    C.JIGGLYPUFF: (35, 49, 41, 84),
+    C.MEWTWO: (74, 49, 69, 49),
+    C.LUIGI: (27, 66, 39, 39),
+    C.MARTH: (31, 44, 44, 42),
+    C.ZELDA: (49, 49, 49, 64),
+    C.YLINK: (39, 39, 49, 49),
+    C.DOC: (27, 66, 39, 39),
+    C.FALCO: (33, 38, 38, 43),
+    C.PICHU: (43, 49, 43, 47),
+    C.GAMEANDWATCH: (27, 66, 39, 39),
+    C.GANONDORF: (39, 49, 43, 39),
+    C.ROY: (31, 44, 44, 42),
+}
+THROW_LENGTH[C.NANA] = THROW_LENGTH[C.POPO]
+
+
+def throw_left(char, action_id, frame, rate=1.0):
+    """Frames until a throw is over. frame: how far the animation is, which moves on by `rate` a frame."""
+    return max(math.ceil((THROW_LENGTH[char][action_id - THROWS[0]] + 1 - frame) / rate - 0.05), 0)
+
+
+def landing_lag(char, action_id, frame):
+    """Which lag an aerial has if it lands on a frame: "nair" and so on, and whether L-cancelling halves it, or None."""
+    if action_id in AERIALS:
+        which, halved = action_id - AERIALS[0], True
+    elif char == C.PEACH and action_id in FLOAT_AERIALS:
+        which, halved = action_id - FLOAT_AERIALS[0], True
+    elif action_id in EXTRA_AERIALS.get(char, ()):                  # Mr. Game & Watch's own cannot be L-cancelled
+        which, halved = (0, 2, 3)[action_id - EXTRA_AERIALS[char][0]], False
+    else:
+        return None
+    first, last = LAGGY[char][which]
+    return (("nair", "fair", "bair", "uair", "dair")[which], halved) if first <= frame <= last else None
 
 
 # What can be switched off: (category key, label, [(move key, label)]).

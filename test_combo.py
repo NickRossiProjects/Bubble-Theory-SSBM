@@ -1,10 +1,14 @@
 """Tests for the stun counter and the follow-up check."""
+import dataclasses
+import struct
+
 import melee
 import numpy as np
 import pytest
 
 import combo
 import di
+import memory
 import moves
 import overlay
 import reach
@@ -21,17 +25,17 @@ def verdict(gap, left, lag=0, paths=None, attacker=None):
 
 
 def test_stun_count():
-    assert combo.stun(player(FOX, 88, hitstun_frames_left=18, hitlag_left=4)) == (22, "hit")
-    assert combo.stun(player(FOX, 181, hitlag_left=3), shield=6) == (9, "shield")
+    assert combo.stun(player(FOX, 88, hitstun_frames_left=18, hitlag_left=4)) == (21, "hit")
+    assert combo.stun(player(FOX, 181, hitlag_left=3), shield=6) == (8, "shield")
     for free in (player(FOX), player(FOX, 38, False), player(FOX, 57, hitlag_left=5),
                  player(FOX, 88, hitstun_frames_left=0)):
         assert combo.stun(free) == (0, None)
 
 
 def test_the_count_matches_what_the_heatmap_waits():
-    """Someone with N frames of stun cannot hit anything on frames 1 to N."""
+    """Someone with N frames of stun is free on the Nth, and a hit takes one more at the least."""
     grid = reach.compute(player(FOX, 88, hitstun_frames_left=12, hitlag_left=3), 30, cell=1.0)
-    assert grid.min() > 15
+    assert grid.min() == 14
 
 
 def test_near_is_true_and_far_is_not():
@@ -170,6 +174,71 @@ def test_a_hit_is_not_its_own_follow_up():
     assert reach.compute(falcon, 6).min() == 1 and reach.compute(falcon, 6, spent=6).min() == reach.NEVER
     fox = player(FOX, A.DAIR.value, False, y=10.0, action_frame=5)
     assert reach.compute(fox, 6, spent=5).min() == 3
+
+
+FAST = dict(cell=combo.CELL, off=moves.expand(["neutralb"]))
+
+
+def test_hitlag_comes_before_the_rest_of_the_move():
+    """Neither can do anything in hitlag, so it does not eat into the attacker's endlag."""
+    up_tilt = dict(action=melee.Action.UPTILT.value, action_frame=6)              # free on frame 23, shine on the first
+    for lag in (1, 4, 7):                                                         # the counter includes the frame shown
+        assert reach.compute(player(FOX, hitlag_left=lag, **up_tilt), 40, spent=6, **FAST).min() == 17 + lag - 1
+    assert reach.compute(player(FOX, hitlag_left=9, **up_tilt), 6, spent=6, **FAST).min() == reach.NEVER
+    shot = [(30.0, 5.0, 5.0, 0.0, 40, 1.0, 0.0)]                                  # shots fly on meanwhile
+    frozen = player(FOX, hitlag_left=9, **up_tilt)
+    for split in (False, True):
+        grid = reach.compute(frozen, 6, spent=6, projectiles=shot, split_grabs=split, cell=combo.CELL)
+        assert (grid[0] if split else grid).min() == 1
+
+
+def test_an_aerial_brings_its_own_landing_lag():
+    def lands(char, action, frame, y=6.0, **kw):
+        p = player(char, action, False, y=y, action_frame=frame, speed_y_self=-2.8, **kw)
+        return int(reach.compute(p, 40, spent=frame, enabled=reach.ALL - {"doublejump", "specials"}, **FAST).min())
+    nair, bair = melee.Action.NAIR.value, melee.Action.BAIR.value
+    late = lands(FOX, nair, 40)                                                   # auto-cancels: the normal 4 frames
+    assert lands(FOX, nair, 10) == late + 3 and lands(FOX, bair, 10) == late + 6
+    # Falling takes 3 frames and fast falling 2, and frame 36 is the last with lag.
+    assert [lands(FOX, nair, frame) for frame in (33, 34, 35)] == [late + 3, late + 1, late]
+    lag = lambda *a: moves.landing_lag(*a)
+    C = melee.Character
+    assert lag(FOX, 69, 30) == ("dair", True) and lag(FOX, 69, 31) is None and lag(FOX, 69, 4) is None
+    assert lag(C.PEACH, 345, 20) == ("fair", True) and lag(FOX, 345, 20) is None and lag(FOX, 14, 5) is None
+    assert lag(C.GAMEANDWATCH, 348, 20) == ("bair", False)
+    assert set(moves.LAGGY) == set(moves.THROW_LENGTH) >= {c for c in C if c.value < 26}
+
+
+def test_a_laggy_landing_is_counted_in_real_frames():
+    """The animation is squeezed into the lag, so its own frame number runs ahead."""
+    def after(frame, **kw):
+        p = player(FOX, 70, action_frame=frame)
+        for k, v in kw.items():
+            p = with_lag(p, v)
+        return int(reach.compute(p, 30, **FAST).min())
+    def with_lag(p, left):
+        q = memory.Fighter(**{f.name: getattr(p, f.name) for f in dataclasses.fields(p)})
+        q.lag_left = left
+        return q
+    assert [after(f) for f in (1, 5, 9, 13)] == [7, 6, 5, 4]                      # 4.3 of its frames each real one
+    assert after(1, left=15) == 15 and after(9, left=5) == 5                      # as the game has it
+
+
+def test_throws_have_endlag():
+    first = lambda frame: int(reach.compute(player(FOX, 221, action_frame=frame), 40, **FAST).min())
+    assert first(10) == 29 and first(38) == 1                                     # 38 frames long
+    assert moves.throw_left(FOX, 221, 10, 1.3) == 23                              # quicker on somebody light
+    game = fake(fighters=((1, FOX, 0.0),), action=221)
+    ram = bytearray(game.read(0x80000000, 0x1800000))
+    struct.pack_into(">3f", ram, game.fighter(1) + 0x894 - 0x80000000, 10.0, 0.0, 1.3)
+    game.read = lambda a, n: bytes(ram[a - 0x80000000:a - 0x80000000 + n])
+    assert game.player(1).lag_left == 23
+
+
+def test_a_hit_has_to_land_before_they_can_act():
+    left = 12
+    grid = reach.compute(player(FOX, 88, hitstun_frames_left=left), 30, cell=1.0)
+    assert grid.min() == left == combo.stun(player(FOX, 88, hitstun_frames_left=left))[0]      # and could be shielding
 
 
 def test_contacts_are_remembered_for_the_move():

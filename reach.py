@@ -3,6 +3,7 @@
 A 2D approximation: build movement paths (walk, dash, wavedash, jumps, ledge...), then from
 each point on a path where an attack could start, paint that attack's recorded hitboxes.
 """
+import copy
 from functools import lru_cache
 
 import cv2
@@ -401,7 +402,18 @@ class Planner:
         n, t = n[keep], t[keep]
         return list(zip(t.tolist(), index[n].tolist(), face[n].tolist(), [floor[i] for i in n.tolist()]))
 
-    def airborne(self, x, y, vx, vy, t0, floor, jumps, face, drift, act_from=None):
+    def landing(self, move, landed):
+        """Frames after touching down before anything can start. move: (action, frame) of the aerial in progress."""
+        if "landinglag" not in self.on:
+            return 0
+        lag = self.s.land
+        own = move and moves.landing_lag(self.p.character, move[0], move[1] + landed)
+        if own:
+            lag = getattr(self.s, own[0])
+            lag = max(int(lag / 2), 1) if own[1] else lag            # assumes an L-cancel
+        return max(int(lag) - 1, 0)                                  # touching down is the first of them
+
+    def airborne(self, x, y, vx, vy, t0, floor, jumps, face, drift, act_from=None, move=None):
         """Everything from an airborne state: aerials, double jump, fast fall, landing."""
         act_from = t0 if act_from is None else act_from
         W = self.window
@@ -419,14 +431,14 @@ class Planner:
             first = max(act_from, extra.get("jump_at", act_from))
             self.add_air("air", path, range(first, landed or W), face, ground)
             left = None
+            if landed is not None:                                 # a double jump ends the aerial
+                lag = self.landing(move if extra.get("jump_at", W) >= landed else None, landed)
             if own and landed is not None and landed > t0:         # the landing may slide off
-                lag = self.s.land if "landinglag" in self.on else 0
                 left = self.slide(path[landed][0], path[landed][0] - path[landed - 1][0],
                                   landed, landed + lag)
                 if left:
                     self.fall_off(left[1], path[landed][1], left[2], left[0], face)
             if landed is not None and not left:
-                lag = self.s.land if "landinglag" in self.on else 0
                 for turn, f in ((0, face), (1, -face)):
                     self.add_ground("stand", landed + lag + turn, *path[landed], f)
         if "float" in self.on and self.p.character == C.PEACH:
@@ -690,15 +702,20 @@ class Planner:
     def plan(self):
         p, on = self.p, self.on
         action = p.action.value
-        wait = max(p.hitlag_left, 0)
+        wait = 0                           # hitlag is seen to by compute()
         if action in DAMAGED:              # the game reuses this field elsewhere
-            wait += max(p.hitstun_frames_left, 0)
+            wait = max(p.hitstun_frames_left - 1, 0)       # free on the frame it runs out
         if "landinglag" in on:
             lags = {42: self.s.land, 43: LANDING_SPECIAL_LAG,
                     70: self.s.nair // 2, 71: self.s.fair // 2, 72: self.s.bair // 2,
                     73: self.s.uair // 2, 74: self.s.dair // 2}     # assumes an L-cancel
+            left = getattr(p, "lag_left", None)            # as the game has it, L-cancelled or not
+            if action in moves.LAGGY_LANDINGS and left is None:
+                left = round(lags[action] * (1 - (p.action_frame - 1) / moves.LANDING_FRAMES))
+            elif action in lags and left is None:
+                left = lags[action] + 1 - p.action_frame
             if action in lags:
-                wait = max(wait, lags[action] - p.action_frame)
+                wait = max(wait, left - 1)
         shine = (p.character in (C.FOX, C.FALCO) and action in SHINE)
         ledge = action in LEDGE
         if action == SHIELD_STUN and "shieldstun" in on:
@@ -719,10 +736,13 @@ class Planner:
             wait = max(wait, blaster[0])
         rows = frames_of(p.character, action)
         jumping = p.character in (C.JIGGLYPUFF, C.KIRBY) and action in MULTIJUMP
-        if rows and action != SHIELD_STUN and not jumping and not shine and not ledge and blaster is None and action not in (42, 43) and not 70 <= action <= 74:
+        if rows and action != SHIELD_STUN and not jumping and not shine and not ledge and blaster is None and action != 42 and action not in moves.LAGGY_LANDINGS:
             now = p.action_frame
             free = next((i for i in sorted(rows) if i > now and rows[i]["iasa"]), max(rows) + 1)
             wait = max(wait, free - now - 1)
+        if action in moves.THROWS:
+            left = getattr(p, "lag_left", None)
+            wait = max(wait, (moves.throw_left(p.character, action, p.action_frame) if left is None else left) - 1)
 
         if action in SPECIAL_FALL:
             return wait
@@ -751,7 +771,7 @@ class Planner:
             vy = p.speed_y_self
             for drift in (-1, 0, 1):
                 self.airborne(0, 0, p.speed_air_x_self, vy, 0, floor, p.jumps_left, self.face,
-                              drift, act_from=wait)
+                              drift, act_from=wait, move=(action, p.action_frame))
         return wait
 
     # -- painting ------------------------------------------------------------
@@ -837,6 +857,11 @@ class Planner:
                         self.paint_hits(hits, fixed, self.target(chain))
 
 
+def frozen(p):
+    """Frames of hitlag still to come. The game's counter includes the one being shown."""
+    return max(int(p.hitlag_left) - 1, 0)
+
+
 def spent_until(data, spent):
     """Last frame of the hit that connected on frame `spent` of a move.
 
@@ -864,6 +889,19 @@ def compute(p, window, stats=None, enabled=ALL, cell=CELL, split_grabs=False, of
     With split_grabs, returns (strikes, grabs) as two grids instead of one.
     """
     stats = stats or stats_module.FALLBACK[p.character]
+    lag = frozen(p)
+    if lag:                                # frozen until hitlag is over, and then all of it as usual. Not projectiles
+        free = copy.copy(p)
+        free.hitlag_left = 0
+        out = [np.full(Canvas(1, cell).shape, NEVER, np.uint16) for _ in range(1 + split_grabs)]
+        if lag < window:
+            out = compute(free, window - lag, stats, enabled, cell, split_grabs, off, (), edges, stun, spent)
+            out = [cv2.add(grid, lag) for grid in (out if split_grabs else [out])]    # NEVER stays
+        if projectiles and "projectile" not in off:
+            sky = Canvas(window, cell)
+            Planner(p, stats, window, frozenset(enabled), sky).paint_shots([(0, *shot) for shot in projectiles])
+            out[0] = np.minimum(out[0], sky.grid())
+        return tuple(out) if split_grabs else out[0]
     canvas = Canvas(window, cell)
     planner = Planner(p, stats, window, frozenset(enabled), canvas)
     planner.off = frozenset(off)

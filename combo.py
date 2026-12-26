@@ -25,10 +25,10 @@ def stun(p, shield=0):
 
     Hitlag counts, because nobody can act during it. shield: shieldstun left after hitlag.
     """
-    lag, action = max(p.hitlag_left, 0), p.action.value
+    lag, action = reach.frozen(p), p.action.value
     if action in reach.DAMAGED and p.hitstun_frames_left > 0:
         return lag + p.hitstun_frames_left, "hit"
-    if action == reach.SHIELD_STUN and (shield or lag):
+    if action == reach.SHIELD_STUN and (shield or p.hitlag_left > 0):
         return lag + int(shield), "shield"
     return 0, None
 
@@ -66,7 +66,7 @@ def earliest(near, attacker, spot, cell=CELL):
 def judge(near, attacker, paths, lag, left, grounded=False, cell=CELL):
     """(verdict, frames to spare or short; None if out of reach).
 
-    lag: frames of hitlag before the victim moves. left: frames of stun, hitlag included.
+    lag: frames of hitlag before the victim moves. left: the last frame a hit is sure to land on, hitlag included.
     A path that ends early has landed, and landing gives the chance to tech.
     """
     first, short = [], []

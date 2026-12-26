@@ -23,6 +23,7 @@ def make_panel(args, on_close):
             event.accept()
 
     panel = Panel(None, QtCore.Qt.WindowStaysOnTopHint)
+    panel.fits = True                              # whether it follows the height of the settings
     panel.setWindowTitle(f"Bubble Theory v{common.VERSION} Settings")
     scroll = QtWidgets.QScrollArea()
     scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
@@ -36,11 +37,13 @@ def make_panel(args, on_close):
         """Show the settings as they are now, with the same sections open."""
         heads = {h.objectName(): h.isChecked() for h in scroll.findChildren(QtWidgets.QToolButton)}
         down = scroll.verticalScrollBar().value()
+        panel.fits = False                         # the window stays as large as they have made it
         fill(panel, scroll, args)
         for name, on in heads.items():
             head = scroll.findChild(QtWidgets.QToolButton, name)
             if head:
                 head.setChecked(on)
+        panel.fits = True
         scroll.verticalScrollBar().setValue(down)
 
     outer.addWidget(preset_bar(panel, args, refill))
@@ -117,6 +120,7 @@ def fill(panel, scroll, args):
     column = QtWidgets.QVBoxLayout(content)
     column.setSpacing(10)
     scroll.setWidget(content)
+    content.hide()                                 # shown once it is whole: until then its height is measured wrong
 
     def fit_height():
         """As tall as the settings, but never taller than the screen."""
@@ -127,6 +131,9 @@ def fill(panel, scroll, args):
         column.invalidate()
         column.activate()
         size = content.sizeHint()
+        if not panel.fits:
+            content.resize(scroll.viewport().width(), max(size.height(), scroll.viewport().height()))
+            return
         screen = QtWidgets.QApplication.primaryScreen().availableGeometry()
         wide = size.width() + scroll.verticalScrollBar().sizeHint().width()
         panel.resize(max(wide, 340), min(size.height() + panel.findChild(QtWidgets.QWidget, "preset_bar").sizeHint().height(), screen.height() - 60))
@@ -304,7 +311,8 @@ def fill(panel, scroll, args):
     keep.setDecimals(1)
     keep.setSpecialValueText("Until Next")
     extras = []
-    for name, text in (("trail_alone", "Hide the Heatmap While a Combo Is Shown"),):
+    for name, text in (("trail_range", "Keep the Full DI Range Too"),
+                       ("trail_alone", "Hide the Heatmap While a Combo Is Shown")):
         tick = QtWidgets.QCheckBox(text)
         tick.setObjectName(name)
         tick.setChecked(getattr(args, name))
@@ -464,6 +472,7 @@ def fill(panel, scroll, args):
         movement.addWidget(box)
 
     column.addStretch()
+    content.show()
     for name in ("movelist_head", "opacities_head"):         # these start open
         panel.findChild(QtWidgets.QToolButton, name).setChecked(True)
 

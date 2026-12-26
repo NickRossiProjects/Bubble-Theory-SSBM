@@ -515,9 +515,10 @@ class Source:
                     players.append(((port, 1), nana, values, (), self.edges(port, nana, True),
                                     g.shield_stun(port, True)))
                 launch = None
+                ranged = a.di_range and port in flying or a.trail and a.trail_range
                 if a.combo or a.trail or port in flying:
-                    launch = g.launch(port, sliding=a.di_range and port in flying)
-                if a.di_range and port in flying:
+                    launch = g.launch(port, sliding=ranged)
+                if ranged:
                     now, last = g.sticks(port) or ((0.0, 0.0),) * 2
                     sticks = self.sticks.setdefault(port, {})
                     sticks.update({began: now, began - 1: last})
@@ -580,9 +581,12 @@ class Source:
     def ranges(self, launches, count):
         """Where DI could take each of them, and the path without any, for those who are flying.
 
-        Both stay until the stun is over, to compare with where they went.
+        Both stay until the stun is over, to compare with where they went. A combo can keep them for longer.
         """
-        out, plains = [], []
+        out, plains, a = [], [], self.args
+        keep = a.trail and a.trail_range
+        if not a.di_lines and not keep:
+            return out, plains
         for port in set(self.hits) - set(launches):
             del self.hits[port]                            # they can act again
         for port, launch in launches.items():
@@ -592,19 +596,22 @@ class Source:
                 self.hits.pop(port, None)
             elif launch.hitlag > 0:
                 self.hits[port] = launch, count, None
-                if port in self.args.di_ports and self.args.di_range:
+                if a.di_lines and port in a.di_ports and a.di_range:
                     out.append((di.area(launch), True, self.lifts[port]))
             elif port in self.hits:
                 hit, since, area = self.hits[port]
                 if not 0 <= count - since <= hit.hitstun + 5:      # the replay jumped
                     del self.hits[port]
                     continue
-                if area is None and self.args.di_range:
+                if area is None and (a.di_lines and a.di_range or keep):
                     area = di.area(di.released(hit))
                     self.hits[port] = hit, since, area
-                if port in self.args.di_ports and self.args.di_range:
+                victim = self.trail.victims.get((port, 0))
+                if keep and victim and victim.combo and victim.combo.hits and victim.combo.hits[-1].area is None:
+                    victim.combo.hits[-1].area = area
+                if a.di_lines and port in a.di_ports and a.di_range:
                     out.append((area, False, self.lifts[port]))
-                if port in self.args.di_ports and self.args.di_none:
+                if a.di_lines and port in a.di_ports and a.di_none:
                     plains.append((port, *di.trace(hit, hit.kbx, hit.kby), self.lifts[port]))
         return [shown for shown in out if shown[0]], plains
 
@@ -639,9 +646,10 @@ class Source:
                 grid = common.select(*reach.compute(foe, ahead, values, enabled, combo.CELL, split_grabs=True, off=off,
                                                     projectiles=shots, edges=edges, stun=stun, spent=spent),
                                      False)[0]
+                # They can act, and so shield, on the frame their stun is up: a hit has to land before it.
                 verdict, frames = combo.judge(
                     combo.reachable(grid), (foe.position.x, foe.position.y), paths,
-                    max(p.hitlag_left, 0), min(left, combo.LONGEST), grounded=launch is None)
+                    reach.frozen(p), min(left - (kind == "hit"), combo.LONGEST), grounded=launch is None)
                 if verdict == combo.TRUE:
                     break
             out[key] = verdict, combo.describe(verdict, frames, kind)
@@ -654,7 +662,7 @@ class Source:
 
         def one(player):
             port, p, values, shots, edges, stun = player
-            key = (p.character, p.action.value, p.action_frame, round(p.position.x, 1),
+            key = (p.character, p.action.value, p.action_frame, p.hitlag_left, round(p.position.x, 1),
                    round(p.position.y, 1), p.facing, p.on_ground, p.jumps_left, several,
                    tuple(tuple(round(v, 1) for v in s) for s in shots), stun,
                    edges and tuple(round(e, 1) for e in edges), settings)
@@ -750,14 +758,15 @@ class Source:
         cam, players, launches, _, count = self.delayed(now, time.monotonic())
         if not (self.args.trail or self.args.di_lines):
             self.trail.reset()
-        flying = [(port, l) for port, l in launches.items() if self.args.di_lines and port in self.args.di_ports]
+        flying = [(port, l) for port, l in launches.items() if self.args.di_lines and port in self.args.di_ports
+                  and (self.args.di_range or not l.ground)]
         # All of it is worked out for the point the game moves, at their feet, and drawn through the middle of the body.
         # How far up that is stays the same for as long as they are stunned: the body turns, which would shake the lines.
         self.lifts = {port: self.lifts.get(port, di.middle(l)) for port, l in launches.items()}
         flying = [(l, self.lifts[port]) for port, l in flying]
         self.lines = [(kind, [(x, y + up) for x, y in points], l.hitstun) for l, up in flying
                       for k, (kind, points) in enumerate(self.choices(l))]
-        self.areas, self.plains = self.ranges(launches, count) if self.args.di_lines else ([], [])
+        self.areas, self.plains = self.ranges(launches, count)
         self.marks = [((l.x, l.y + up), di.box(l)) for l, up in flying]
         self.stuns = []
         if self.args.stun or self.args.combo:
@@ -948,9 +957,15 @@ def make_widget(source, args, pid=None):
                     painter.fillPath(text, QtGui.QColor(*(round(c + (255 - c) * .35) for c in tint)))
 
             painter.setOpacity(1)
-            for area, still, up in source.areas if args.range_opacity else ():
-                strong = args.range_opacity / 100
-                strong *= 1 if still else 0.6              # their DI is decided: fainter, under the path they took
+            body = lambda combo_: trail.BODY if combo_ is None or combo_.lift is None else combo_.lift
+            # Those of a combo first, one for each move (a drill's last kick), and not the one that is drawn anyway.
+            ranges = [(hit.area, 0.45, body(done)) for done in kept if args.trail_range
+                      for hit in {hit.number: hit for hit in done.hits}.values()
+                      if hit.area and not any(hit.area is shown for shown, *_ in source.areas)]
+            # Fainter once their DI is decided: under the path they took.
+            ranges += [(area, 1 if still else 0.6, up) for area, still, up in source.areas]
+            for area, strong, up in ranges if args.range_opacity else ():
+                strong *= args.range_opacity / 100
                 curves = [line for frame in di.ticks([0, *area.marks], args.di_step) for line in area.marks[frame]]
                 parts = [*area.safe, *area.ko, *curves]
                 flat, at = place([point for part in parts for point in part], up), 0      # all at once is much quicker
@@ -975,7 +990,6 @@ def make_widget(source, args, pid=None):
                     painter.drawPath(shapes[2].translated(0, lower))
             # Drawn apart and laid over the game as one, when it is see-through: the pieces of a line overlap.
             screen, layer, fresh = painter, None, True
-            body = lambda combo_: trail.BODY if combo_ is None or combo_.lift is None else combo_.lift
             layer_wanted = args.di_opacity < 100 and (kept or source.lines or source.marks)
             if layer_wanted:
                 dense = self.devicePixelRatioF()

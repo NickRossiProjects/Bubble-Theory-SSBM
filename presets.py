@@ -10,7 +10,7 @@ from pathlib import Path
 FILE = Path.home() / ".bubble-theory" / "presets.json"
 DEFAULT = "Default"                     # the settings as they are without a preset; cannot be saved over
 SETTINGS = ("display", "window", "ports", "region", "contrast", "show", "grab_colour", "disable", "disable_moves",
-            "di_lines", "di_ports", "di_range", "di_none", "di_step", "stun", "combo", "trail", "trail_keep", "trail_alone",
+            "di_lines", "di_ports", "di_range", "di_none", "di_step", "stun", "combo", "trail", "trail_keep", "trail_range", "trail_alone",
             "alpha", "di_opacity", "range_opacity", "bubble_opacity", "outline_width", "outline_cell", "cell",
             "bubble", "me", "player", "second", "player2", "react", "react_first", "radius", "matchups")
 LIMITS = {"window": (1, 60), "di_step": (0, 60), "trail_keep": (0, 600), "alpha": (0, 255), "di_opacity": (0, 100),

@@ -106,6 +106,8 @@ ignore Fox's laser.
 **Leave True Combos on Screen** keeps a combo where it happened, with each move's name, the path and the DI. It stays
 for 1 second, or as long as you set under **Keep For**.
 
+**Keep the Full DI Range Too** adds everywhere DI could have taken them, for each move. It works without the DI lines.
+
 ## Player bubble
 
 A bubble around your character. Choose what it is based on under **Shows**.
@@ -178,7 +180,10 @@ bubbles at once.
 - **Projectiles** in flight are followed for everyone. Before they are fired, they are predicted for Fox, Falco, Mario,
   Dr. Mario, Luigi, Pikachu, Pichu, Ness (PK Fire) and Sheik. Homing, returning and exploding ones are not foreseen.
 - **Movement:** landing on a platform from above, shield pushback, teetering and sloped edges are left out. Walk
-  acceleration, wavedash speed and most ledge jump timings are approximate. Aerials are taken to be L-cancelled.
+  acceleration, wavedash speed and most ledge jump timings are approximate. Aerials still to land are taken to
+  be L-cancelled.
+- **Endlag** of the move you are in counts, hitlag, landing lag and auto-cancels included. A few special moves have no
+  recorded length, and count as over at once. A jab can sometimes follow another a frame sooner than it says.
 - **Missing or partial moves:** the angle of Fire Fox and Fire Bird before they launch (they are taken to go up), charged
   neutral specials, Kirby's Hammer in the air, Thunder's self-hit and Kirby's copied abilities.
 - **Hitboxes** come from recorded data, and are drawn flat, without depth. A move without any is learned once the overlay

@@ -28,6 +28,7 @@ class Hit:
         self.path = [spot]            # where the victim really went
         self.left = [None]            # stun left at each point, hitlag not included
         self.plain = []               # where no DI would have taken them
+        self.area = None              # everywhere DI could have: di.area()
         self.length = None            # hitstun as they start to fly, and how much of it has gone by
         self.flown = 0
         self.stick = None             # the victim's stick; the one on the last frame of hitlag is their DI

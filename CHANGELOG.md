@@ -2,6 +2,12 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.67** Keep the Full DI Range Too leaves everywhere DI could have taken them on screen with a true combo, for each
+  move. Choosing a preset no longer changes the size of the settings window, or where you had scrolled to.
+- **v33.66** Follow-ups and the heatmap count all the lag of the move you are in. Hitlag comes before the endlag, not
+  during it. An aerial that has not landed yet brings its own landing lag, or none if it auto-cancels. Landing lag is
+  counted in real frames, and is the lag you really got, L-cancelled or not. Throws have endlag. The stun count is no
+  longer a frame high during hitlag, and a follow-up is only true if it lands before they can shield.
 - **v33.65** Show Full DI Range covers throws, from the moment they let go, and hits that leave someone standing, such
   as shine at low knockback: there it shows how far they slide and the little that holding the stick can shift it.
   Softer by default: the heatmap and player bubble at 70% opacity, the DI lines and full DI range at 90%. The curves

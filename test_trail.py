@@ -2,8 +2,8 @@
 import melee
 import pytest
 
-import overlay
 import di
+import overlay
 import trail
 from test_overlay import fake, launched, player, poke
 
@@ -302,6 +302,48 @@ def test_no_di_path_and_heatmap_are_optional(monkeypatch):
     assert drawn(picture("--trail-alone", "--di-none")) > drawn(picture("--trail-alone")) and app
 
 
+def ranged_combo(*options):
+    """A source that has seen two hits, each with a launch of its own."""
+    s = overlay.Source(launched(5.0), overlay.parse(["--delay", "0", "--trail", "--alpha", "0", *options]))
+    launch, g = s.game.launch(1)._replace(floor=None), Game()
+    s.trail, s.lifts = g.trail, {2: 7.0}
+    g.frame()
+    launches = [launch._replace(x=10.0, y=5.0), launch._replace(x=20.0, y=5.0, kbx=1.0, kby=3.5)]
+    for k, (action, hit) in enumerate(zip((A.UPTILT, A.UAIR), launches)):
+        s.ranges({2: hit}, 100 * k)
+        g.hit(action.value)
+        s.ranges({2: hit._replace(hitlag=0.0)}, 100 * k + 1)
+    done, = s.trail.current(g.t / 60)
+    return s, done, launches
+
+
+def test_a_combo_can_keep_the_di_range_of_each_hit(monkeypatch):
+    s, done, launches = ranged_combo("--trail-range")
+    assert [hit.area for hit in done.hits] == [di.area(di.released(launch)) for launch in launches]
+    assert s.ranges({2: launches[1]}, 500) == ([], [])             # not asked for while they fly
+    s, done, _ = ranged_combo()
+    assert not any(hit.area for hit in done.hits)
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    from PySide6 import QtCore, QtGui, QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    def filled(*options, moves=2):
+        s, done, _ = ranged_combo("--trail-range", *options)
+        s.trail.victims, s.trail.done, s.trail.since = {}, done, 1e12
+        for hit in done.hits[:2 - moves]:
+            hit.area = None
+        w = overlay.make_widget(s, s.args)
+        w.resize(640, 480)
+        kept, s.trail.update = s.trail, lambda *a: None
+        w.frame = s.next()
+        assert s.trail is kept
+        img = QtGui.QImage(640, 480, QtGui.QImage.Format_ARGB32_Premultiplied)
+        img.fill(0)
+        w.render(img, QtCore.QPoint(), QtGui.QRegion(), QtWidgets.QWidget.RenderFlag(0))
+        return sum(QtGui.QColor.fromRgba(img.pixel(i, j)).alpha() > 0 for i in range(0, 640, 3) for j in range(80, 480, 3))
+    assert filled("--range-opacity", "0") < filled(moves=1) < filled() and app
+
+
 def test_nothing_is_cut_off_when_see_through(monkeypatch):
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     import numpy as np
@@ -340,10 +382,10 @@ def test_extra_settings_in_the_panel(monkeypatch):
     args = overlay.parse([])
     box = panel.make_panel(args, lambda: None)
     box.show()
-    ticks = [box.findChild(QtWidgets.QCheckBox, name) for name in ("trail_alone", "di_none")]
-    assert not any(t.isChecked() for t in ticks) and not ticks[0].isVisible() and ticks[1].isVisible()
+    ticks = [box.findChild(QtWidgets.QCheckBox, name) for name in ("trail_alone", "di_none", "trail_range")]
+    assert not any(t.isChecked() for t in ticks) and [t.isVisible() for t in ticks] == [False, True, False]
     box.findChild(QtWidgets.QCheckBox, "trail").setChecked(True)
     for t in ticks:
         assert t.isVisible()
         t.setChecked(True)
-    assert args.trail_alone and args.di_none and app
+    assert args.trail_alone and args.di_none and args.trail_range and app
