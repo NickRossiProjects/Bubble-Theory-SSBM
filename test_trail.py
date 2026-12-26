@@ -298,8 +298,8 @@ def test_no_di_path_and_heatmap_are_optional(monkeypatch):
                             for i in range(0, 640, 2) for j in range(80, 480, 2))
     assert drawn(picture("--trail-alone")) < drawn(picture()) / 2
     assert picture("--trail-alone", combo=False) == picture(combo=False)      # back once the combo has gone
-    assert 0 < drawn(picture("--trail-alone")) < drawn(picture("--trail-alone", "--trail-hitboxes"))
-    assert drawn(picture("--trail-alone", "--trail-no-di")) > drawn(picture("--trail-alone")) and app
+    assert drawn(picture("--trail-alone")) > 0
+    assert drawn(picture("--trail-alone", "--di-none")) > drawn(picture("--trail-alone")) and app
 
 
 def test_extra_settings_in_the_panel(monkeypatch):
@@ -310,14 +310,10 @@ def test_extra_settings_in_the_panel(monkeypatch):
     args = overlay.parse([])
     box = panel.make_panel(args, lambda: None)
     box.show()
-    ticks = [box.findChild(QtWidgets.QCheckBox, name) for name in ("trail_alone", "trail_no_di")]
-    assert not any(t.isVisible() or t.isChecked() for t in ticks)
+    ticks = [box.findChild(QtWidgets.QCheckBox, name) for name in ("trail_alone", "di_none")]
+    assert not any(t.isChecked() for t in ticks) and not ticks[0].isVisible() and ticks[1].isVisible()
     box.findChild(QtWidgets.QCheckBox, "trail").setChecked(True)
     for t in ticks:
         assert t.isVisible()
         t.setChecked(True)
-    assert args.trail_alone and args.trail_no_di and app
-    hitboxes = box.findChild(QtWidgets.QCheckBox, "trail_hitboxes")
-    assert not hitboxes.isChecked() and not args.trail_hitboxes
-    hitboxes.setChecked(True)
-    assert args.trail_hitboxes
+    assert args.trail_alone and args.di_none and app

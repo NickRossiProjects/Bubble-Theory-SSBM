@@ -64,7 +64,7 @@ def main():
         for row, (port, p) in enumerate(players):
             grid, grabs = reach.compute(p, window, None, on, common.cell(args), split_grabs=True,
                                         off=common.moves_off(args))
-            grid, grabs = common.select(grid, grabs, args.attacks, args.grab_colour)
+            grid, grabs = common.select(grid, grabs, args.grab_colour)
             img = common.heat_rgba(grid, window, args.contrast,
                                    port if len(players) > 1 else None,
                                    show=args.show, width=common.line_width(args),

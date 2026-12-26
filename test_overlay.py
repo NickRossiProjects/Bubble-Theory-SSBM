@@ -375,15 +375,18 @@ def test_grabs_start_on_the_right_frame(char):
     assert not (grabs <= 6).any()
 
 
-def test_attack_selection():
-    strikes, grabs = reach.compute(player(melee.Character.FOX), 18, split_grabs=True)
-    def shown(attacks, purple=True):
-        g, h = common.select(strikes, grabs, attacks, purple)
+def test_the_ticks_choose_between_grabs_and_other_attacks():
+    fox = player(melee.Character.FOX)
+    strikes, grabs = reach.compute(fox, 18, split_grabs=True)
+    def shown(*without, purple=True):
+        pair = reach.compute(fox, 18, split_grabs=True, off=moves.expand(without))
+        g, h = common.select(*pair, purple)
         return common.heat_rgba(g, 18, "normal", show="both", width=1, grabs=h)[::-1, :, 3] > 0
-    assert np.array_equal(shown("hitboxes"), strikes <= 18)
-    assert np.array_equal(shown("grabs"), grabs <= 18)
-    assert np.array_equal(shown("grabs", False), grabs <= 18)
-    assert np.array_equal(shown("both"), np.minimum(strikes, grabs) <= 18)
+    others = [k for k in moves.CATEGORY_KEYS if k != "grabs"]
+    assert np.array_equal(shown("grabs"), strikes <= 18)
+    assert np.array_equal(shown(*others), grabs <= 18)
+    assert np.array_equal(shown(*others, purple=False), grabs <= 18)
+    assert np.array_equal(shown(), np.minimum(strikes, grabs) <= 18)
 
 
 @pytest.mark.parametrize("show", ["outline", "both"])
@@ -539,14 +542,14 @@ def test_di_area_is_red_where_it_kos():
     assert max(x for o in area.ko for x, _ in o) < 38.5                          # it stops at the blast zone
 
 
-def test_combo_settings_sit_with_the_di_lines():
+def test_di_stun_and_combos_share_one_section():
     from PySide6 import QtWidgets
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     w = panel.make_panel(overlay.parse([]), lambda: None)
-    di_group, stun_group = (w.findChild(QtWidgets.QGroupBox, name) for name in ("di_group", "stun_group"))
-    for name in ("di_lines", "di_range", "trail", "trail_keep", "trail_hitboxes", "trail_alone", "trail_no_di"):
+    di_group = w.findChild(QtWidgets.QGroupBox, "di_group")
+    for name in ("di_lines", "di_range", "trail", "trail_keep", "stun", "combo", "combo_note", "trail_alone", "di_none"):
         assert di_group.isAncestorOf(w.findChild(QtWidgets.QWidget, name))
-    assert stun_group.isAncestorOf(w.findChild(QtWidgets.QWidget, "combo"))
+    assert w.findChild(QtWidgets.QGroupBox, "stun_group") is None
     assert not w.findChild(QtWidgets.QCheckBox, "di_range").isChecked() and app
 
 
@@ -624,6 +627,74 @@ def test_di_is_drawn_through_the_middle_of_the_body(monkeypatch):
     assert source.areas[0][2] == 8 and source.marks[0][1] == di.box(now[0])
 
 
+def test_no_di_path_in_hitlag_and_in_flight(monkeypatch):
+    source = overlay.Source(launched(5.0), overlay.parse(["--di-lines", "--delay", "0"]))
+    hit, now, frame = source.game.launch(1), [None], [100]
+    real = source.snapshot()
+    monkeypatch.setattr(source, "snapshot", lambda: (*real[:2], {1: now[0]} if now[0] else {}, {}, frame[0]))
+    source.steady = False
+
+    def step(launch):
+        now[0] = launch
+        frame[0] += 1
+        source.next()
+        return [k for k, *_ in source.lines], source.plains
+    held = hit._replace(stick_x=-0.7, stick_y=0.7)
+    flying = hit._replace(hitlag=0.0, hitstun=29.0)
+    assert step(hit) == (["none"], [])                         # nothing held: no DI is what they are doing
+    assert step(held) == (["stick"], [])
+    assert step(flying) == (["path"], [])
+    source.args.di_none = True
+    assert step(held) == (["none", "stick"], [])
+    kinds, ((port, points, ko, up),) = step(flying)
+    assert kinds == ["path"] and port == 1 and points == di.fly(held, held.kbx, held.kby) and up == di.middle(held)
+    assert source.areas == [] and not ko
+    out = dict(blast=(-200.0, 20.0, 500.0, -100.0))
+    step(held._replace(**out))
+    assert step(flying._replace(**out))[1][0][2] is True       # it would have KO'd
+    source.args.di_ports = [2]
+    assert step(flying) == ([], [])
+    source.args.di_ports = [1]
+    assert step(None) == ([], [])                              # the stun is over
+
+
+def test_each_part_has_its_own_opacity():
+    from PySide6 import QtCore, QtGui, QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    args = overlay.parse(["--di-lines", "--di-range", "--delay", "0", "--display", "both", "--bubble", "time", "--window", "45"])
+    source = overlay.Source(launched(5.0), args)
+    w = overlay.make_widget(source, args)
+    w.resize(640, 480)
+    window = panel.make_panel(args, lambda: None)
+    boxes = {n: window.findChild(QtWidgets.QSpinBox, n) for n in ("alpha", "di_opacity", "range_opacity", "bubble_opacity")}
+    assert [b.value() for b in boxes.values()] == [100] * 4 and args.alpha == common.ALPHA
+    ring = np.array([(30 * np.cos(a), 30 + 30 * np.sin(a)) for a in np.linspace(0, 6.28, 40)])
+
+    def picture():
+        w.frame = source.next()
+        source.one.bubble, source.one.sizes = (ring, ring * 1.4, 2), []
+        img = QtGui.QImage(640, 480, QtGui.QImage.Format_ARGB32_Premultiplied)
+        img.fill(0)
+        w.render(img, QtCore.QPoint(), QtGui.QRegion(), QtWidgets.QWidget.RenderFlag(0))
+        return np.frombuffer(img.constBits(), np.uint8).reshape(480, 640, 4)[..., 3].astype(int)
+    full, parts = picture(), {}
+    for name, box in boxes.items():
+        for value in (0, 50):
+            box.setValue(value)
+            seen = picture()
+            assert seen.sum() < full.sum(), name
+            parts[name, value] = full.sum() - seen.sum()
+        assert 0 < parts[name, 50] < parts[name, 0], name
+        box.setValue(100)
+        assert (picture() == full).all()                       # and back to what it was
+    for box in boxes.values():
+        box.setValue(0)
+    assert picture()[60:].sum() == 0 and app                   # all gone, but for the words at the top
+    for bad in (["--di-opacity", "120"], ["--range-opacity", "-1"], ["--bubble-opacity", "300"]):
+        with pytest.raises(SystemExit):
+            overlay.parse(bad)
+
+
 def test_reads_blast_zone():
     ram = bytearray(0x1800000)
     struct.pack_into(">2f", ram, memory.STAGE_INFO + 0x10 - 0x80000000, 1.0, 2.0)
@@ -648,9 +719,12 @@ def test_panel_sections_fold():
     moves_head = w.findChild(QtWidgets.QToolButton, "movelist_head")
     assert moves_head.isChecked() and w.findChild(QtWidgets.QWidget, "move_aerials").isVisible()     # starts open
     moves_head.setChecked(False)
+    opacities = w.findChild(QtWidgets.QToolButton, "opacities_head")
+    assert opacities.isChecked() and w.findChild(QtWidgets.QSpinBox, "alpha").isVisible()                   # and this one
+    opacities.setChecked(False)
     app.processEvents()
     closed = w.height()
-    for name, inside in (("sizing", ("show_frame", "scale", "window_width", "auto_shape", "cover")),
+    for name, inside in (("opacities", ("alpha", "di_opacity", "range_opacity", "bubble_opacity")), ("sizing", ("show_frame", "scale", "window_width", "auto_shape", "cover")),
                          ("detail", ("outline_width", "outline_cell", "cell")),
                          ("movement", ("dash", "shield", "float")),
                          ("movelist", ("move_aerials", "move_specials"))):
@@ -1103,7 +1177,7 @@ def test_menu_choices_are_capitalized_and_still_set_the_option():
     for name, choices in (("contrast", ("normal", "high", "bands", "border")), ("region", ("all", "overlap", "exclusion")),
                           ("show", ("fill", "outline", "both")),
                           ("cover", ("game", "window", "screen")), ("display", ("heatmap", "bubble", "both")),
-                          ("bubble", ("habits", "style", "time")), ("attacks", ("both", "hitboxes", "grabs"))):
+                          ("bubble", ("habits", "style", "time")),):
         box = find(name)
         assert all(word[0].isupper() or word == "or" for i in range(box.count()) for word in box.itemText(i).split())
         seen = []

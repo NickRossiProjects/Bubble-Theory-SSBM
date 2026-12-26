@@ -6,7 +6,7 @@ import bubble
 import moves
 import reach
 
-VERSION = "33.58"                     # see CHANGELOG.md
+VERSION = "33.64"                     # see CHANGELOG.md
 
 # The earliest frames in --contrast high when several characters are on screen.
 EARLY_COLOURS = {1: (255, 70, 200), 2: (40, 225, 240), 3: (255, 125, 20), 4: (190, 245, 50)}
@@ -20,6 +20,7 @@ ECB_COLOUR = (60, 255, 120)
 GRAB_COLOUR = (164, 88, 226)          # a soft purple, so it does not take over the picture
 FINE_WINDOW = 8                       # longest look-ahead with the finest pixels
 SMOOTH_WINDOW = 10                    # longest look-ahead with finer edges; a little beyond it they are softened
+ALPHA = 110                            # the usual opacity of the heatmap and the bubble, 0-255
 PORT_COLOURS = {1: (235, 55, 55), 2: (60, 125, 255), 3: (245, 195, 30), 4: (45, 200, 90)}
 
 
@@ -33,10 +34,11 @@ def add_arguments(ap):
                     help="leave the hitboxes and the path of each true combo on screen, where it happened")
     ap.add_argument("--trail-keep", type=float, default=1.0,
                     help="seconds a finished combo stays (default 1), or 0 for until the next one")
-    ap.add_argument("--trail-no-di", action="store_true",
-                    help="also show, faintly, where each hit would have gone without DI")
-    ap.add_argument("--trail-hitboxes", action="store_true",
-                    help="show the hitboxes that landed in a true combo")
+    for name, what in (("di", "the DI lines and true combos"), ("range", "the full DI range"), ("bubble", "the player bubble")):
+        ap.add_argument(f"--{name}-opacity", type=int, default=100,
+                        help=f"opacity of {what} in percent, 100 is the usual look")
+    ap.add_argument("--di-none", action="store_true",
+                    help="with --di-lines or --trail: also show where each hit would go without DI")
     ap.add_argument("--trail-alone", action="store_true",
                     help="hide the reach heatmap while a true combo is on screen")
     ap.add_argument("--check-hitboxes", action="store_true",
@@ -81,8 +83,6 @@ def add_arguments(ap):
                     choices=moves.CATEGORY_KEYS + moves.MOVE_KEYS,
                     help="leave out moves or whole categories: "
                          + " ".join(moves.CATEGORY_KEYS + moves.MOVE_KEYS))
-    ap.add_argument("--attacks", choices=("both", "hitboxes", "grabs"), default="both",
-                    help="which ranges to draw: strikes, grabs, or both (default)")
     ap.add_argument("--no-grab-colour", dest="grab_colour", action="store_false",
                     help="colour grabs like other attacks instead of purple")
     ap.add_argument("--cell", type=float, default=reach.CELL,
@@ -166,12 +166,8 @@ def overlap(reaches, cell):
     return second
 
 
-def select(strikes, grabs, attacks, purple):
+def select(strikes, grabs, purple):
     """The (grid, grabs) pair that heat_rgba should draw for these settings."""
-    if attacks == "hitboxes":
-        return strikes, None
-    if attacks == "grabs":
-        strikes = np.full_like(strikes, reach.NEVER)
     if not purple:
         return np.minimum(strikes, grabs), None
     return strikes, grabs

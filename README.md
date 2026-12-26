@@ -1,127 +1,186 @@
 # Bubble Theory
 
-A live overlay for Super Smash Bros. Melee on Slippi Dolphin. It shows:
+A live overlay for Super Smash Bros. Melee on Slippi Dolphin. It draws on top of the game to show:
 
-- **where each character can hit** in the next few frames
-- **your own spacing habits**, as a bubble around your character, and how you bring your attacks
-- **DI, stun and combos**: where a hit sends someone, how long they are stuck, and whether a follow-up is true
+- **Reach:** everywhere each character could hit in the next few frames
+- **DI, stun and combos:** where a hit can send someone, how long they are stuck, and whether a follow-up is true
+- **Your habits:** the distances where you usually commit, as a bubble around your character
 
-It works in replays, versus, training and event mode, including both Training Mode builds. **It draws nothing online.**
+It works in replays, local versus, training and event mode. **It draws nothing online.**
+
+**[Download](https://github.com/NickRossiProjects/Bubble-Theory-SSBM/releases)** · [Get started](#get-started) ·
+[Reach heatmap](#reach-heatmap) · [DI, stun and combos](#di-stun-and-combos) · [Player bubble](#player-bubble) ·
+[Fixing problems](#fixing-problems) · [Changelog](CHANGELOG.md)
 
 ## Get started
 
 You need Windows and Melee NTSC 1.02.
 
-1. Download **Bubble Theory** from the [Releases page](https://github.com/NickRossiProjects/Bubble-Theory-SSBM/releases) and unzip it.
-2. Keep the folder together and open the program inside. If Windows warns you, choose **More info**, then **Run anyway**:
-   the program is not signed.
-3. Start a match or a replay in Slippi Dolphin, windowed or borderless. The overlay opens by itself.
+1. Download **Bubble Theory** from the [Releases page](https://github.com/NickRossiProjects/Bubble-Theory-SSBM/releases)
+   and unzip it. Keep the folder together.
+2. Open the program inside. It is not signed, so Windows may warn you: choose **More info**, then **Run anyway**.
+3. Start a replay or a match in Slippi Dolphin, windowed or borderless. The overlay opens by itself.
 
-Everything is set in the window that opens with it. Closing that window quits the overlay. If you close
-the game or Dolphin instead, the overlay waits for the next one and keeps your settings.
+You change everything in the settings window. It stays open, where you put it, from one replay to the next. Closing it
+quits the overlay.
 
-The overlay finds the game picture inside Dolphin's window by itself, whatever its size or shape, and follows it. If it
-is ever off, adjust it under **Picture > Window and Scaling**; **Reset Alignment** goes back to automatic. If it runs ahead
-of the game, raise **Delay**; if it trails, lower it.
+**Presets** keep your settings. Set things up as you like, press **Save** at the top and give it a name. Choose it under
+**Preset** to go back to it; the one you chose last is used again next time. **Default** is always the original settings.
+Presets leave out **Delay** and **Window and Scaling**, so switching never moves the overlay.
+
+**Display** at the top chooses between the reach heatmap, the player bubble, or both.
 
 ## Reach heatmap
 
-Red is soonest and the edge is as far as they can get within **Frames Ahead**. Purple is grab range. With several
-characters, each is drawn in its port colour.
+The colored area is everywhere a character could hit within **Frames Ahead** (7 to begin with).
 
-Each spot is the best of one movement (dash, wavedash, jump, drop and so on) followed by one attack. A clear area means
-none of those reach it, not that it is safe. Under **Moves Counted** you can leave out moves and movement options.
+- **One character:** red is soonest, yellow is latest.
+- **Several characters:** each has its port color, stronger where it is sooner.
+- **Purple:** grabs.
 
-**Reach** chooses which part to show. *Show Overlap Only* is the area both characters could hit within the frames ahead, with
-red where both get there soonest. *Show Exclusion Only* is the area one could hit and the other could not, in port colours.
-Both use the ports ticked under Heatmap.
+Each spot is one movement (such as a dash, wavedash or jump) followed by one attack. A clear spot means none of those
+reach it, not that it is safe.
 
-**Contrast** sets how the colours change with time. If the edge is hard to see on a stage, use *Border-High*: a bright line
-with a black one around it.
+| Setting | What it does |
+|---|---|
+| **Ports** | whose reach to show |
+| **Reach** | *Show Overlap Only*: where both characters can hit. *Show Exclusion Only*: where one can and the other cannot |
+| **Contrast** | how strongly early and late frames differ. *Border-High* adds an edge that stands out on any stage |
+| **Outline/Fill** | show the edge, the inside, or both |
+| **Moves Counted** | leave out attacks or ways of moving, for example to see up smash alone, or only grabs |
+
+## DI, stun and combos
+
+All of these start switched off.
+
+### DI lines
+
+**Show DI Lines in Hitstun** draws where a hit is sending someone. Pause during hitlag to see where their DI would take them:
+
+| Color | Meaning |
+|---|---|
+| Yellow | the DI they are holding now |
+| White | no DI |
+| Red | this path is a KO |
+
+**Show Trajectory for No DI** keeps the white line on screen, to compare with where they really went. It works for
+true combos too. Without it, you only see white when they are holding no DI.
+
+Once hitlag ends, their DI is decided and one colored line is left. It goes from yellow to pink to violet as their stun runs out. The
+small stick shows the DI they used: *DI 100%* bent the launch as far as possible, *DI 0%* did nothing.
+
+### Full DI range
+
+**Show Full DI Range** fills in everywhere DI could take them. It needs the DI lines to be on.
+
+- **Gray:** they survive.
+- **Red:** they are KO'd.
+- **Faint curves:** where they could be on the same frame, every 5 frames (set by **Mark Every**).
+
+It stays, fainter, until their stun is over, so you can compare where they went with where they could have gone.
+
+SDI counts once it has happened, but SDI still to come is not predicted. Neither are platforms, walls and ceilings.
+
+### Stun and follow-ups
+
+**Frames of Stun Remaining** counts down until they can act. **Can a Follow-Up Hit in Time?** compares that with the
+nearest opponent's reach:
+
+| It says | Meaning |
+|---|---|
+| true, 5f to spare | something hits whatever their DI, with 5 frames to spare |
+| depends on DI | only some DI can be hit |
+| not true, 3f late | the fastest option is 3 frames too slow |
+| out of reach | nothing gets there in time |
+| no gap | the same as true, on shield |
+
+"True" assumes perfect play. Only moves ticked under **Moves Counted** are considered, so untick **Neutral Special** to
+ignore Fox's laser.
+
+### True combos
+
+**Leave True Combos on Screen** keeps a combo where it happened, with each move's name, the path and the DI. It stays
+for 1 second, or as long as you set under **Keep For**.
 
 ## Player bubble
 
-A bubble around you, sized by how you really play. It needs the
-[Bubble Theory SLP Analyzer](slp-analyzer/README.md), which reads your replays. Run that once, then restart the overlay.
+A bubble around your character. Choose what it is based on under **Shows**.
 
-| Shows | Inner ring | Outer ring | Beyond |
-|---|---|---|---|
-| **Spacing Habits** | red: you mostly attack or grab | amber: mixed | you mostly move |
-| **Reaction Time** | red: too close to react to | amber: only a quick reaction is in time | time to react |
+*Spacing Habits* and *Play Style* come from your own replays. Run the
+[Bubble Theory SLP Analyzer](slp-analyzer/README.md) once to read them, then restart the overlay. *Reaction Time* works
+without it.
 
-- **Spacing Habits** has separate rings for each matchup you have at least 10 games of, and says which it is using.
-  Otherwise they come from all your games. It also says what you usually do at that distance, and how you usually respond. It describes your habits
-  in neutral, not what is right.
-- **Play Style** has no ring. It labels each attack in neutral, and shows this game's mix with a white tick at the usual
-  share. *Walling*: from range, holding ground or backing off. *Running In*: moving towards them. *Up Close*: already near.
-  *Whiff Punish*: their attack missed first. *Bait and Punish*: the same, after backing off. It reads movement, not intent.
-  Grabs, shines and projectiles are left out.
-- **Reaction Time** follows what the opponent could do right now, so it changes while you stand still. Fox's laser is left
-  out, because it does not stun. It uses the same reaction times for everyone: 15 frames for a quick one and 20 for a typical
-  one. You can change both.
+The number on each ring is its distance from you, in game units.
 
-The number on each ring is its distance from you in game units. *Reaction Time* is not a circle, so there it is the
-distance on the opponent's side. **Show Radius** turns the numbers off.
+### Spacing Habits
 
-To show someone else, run the Analyzer with their connect code and pick them under **Player**. Set a port under
-**Second Player** for two bubbles at once.
+- **Inside the red ring:** you mostly attack or grab.
+- **Inside the amber ring:** a mix.
+- **Outside both:** you mostly move.
 
-## DI lines
+The text in the corner says what you usually do at that distance, and how you usually respond to what the opponent starts.
 
-Shown while a character is in hitstun. Pause during hitlag to see every option:
+**Matchups:** with 10 or more games against a character, you get separate rings for them. Otherwise the rings come from
+all your games. The text says which you are seeing.
 
-- **White:** no DI
-- **Yellow:** the stick as it is held now
-- **Red:** crosses a blast zone
-- **Gray area**, with **Show Full DI Range** on: everywhere they could be, over all DI. The faint curves are where they could
-  be on the same frame. The part that is red crosses a blast zone. It stays, fainter, until the stun is over, to compare
-  with where they went
+These are your habits in neutral. They do not show your character's reach, or what you should do.
 
-The lines run through the middle of the green diamond (their collision box), at the height it had when they were first hit.
-What KOs is worked out from the point the game uses, at their feet.
+### Play Style
 
-After hitlag there is one line, coloured by the stun left: yellow for 30 frames or more, pink around 15, violet as it
-runs out. The small stick shows the DI they used. *DI 100%* bent the launch as far as possible, *DI 0%* did nothing.
+Names each attack in neutral, and compares this game with your usual mix (the white tick):
 
-**Leave True Combos on Screen:** keeps the path, moves and DI of a real combo where it happened on the stage, for 1 second or as
-long as you set. *Until Next* keeps it until the next combo.
+| Style | The attack came |
+|---|---|
+| Walling | from range, while holding ground or backing off |
+| Running In | while moving towards them |
+| Up Close | when already near |
+| Whiff Punish | after their attack missed |
+| Bait and Punish | after you backed off and their attack missed |
 
-## Stun and combos
+It reads movement, not intent. Grabs, shines and projectiles are left out.
 
-- **Frames of Stun Remaining:** how long until they can act. With the next setting on too, the number takes the
-  colour of its answer: green for true, amber for depends on DI, grey for not true.
-- **Can a Follow-Up Hit in Time?** Compares the nearest opponent's reach with where the victim is going.
+### Reaction Time
 
-  | It says | Meaning |
-  |---|---|
-  | true, 5f to spare | something connects on every DI, with 5 frames of leeway |
-  | depends on DI | only some DI can be hit |
-  | not true, 3f late | the fastest option is 3 frames too slow |
-  | out of reach | nothing gets there, or not within 10 frames of the stun ending |
-  | no gap | the same, on shield |
+- **Inside the red ring:** the opponent can hit you before you could react.
+- **Inside the amber ring:** only a quick reaction is in time.
+- **Outside both:** you have time to react.
 
-"True" means possible with perfect play. SDI, platforms and walls are not predicted. Only moves ticked under
-**Moves Counted** are considered: untick **Neutral Special** to ignore Fox's laser.
+It follows what the opponent could do right now, so it changes while you stand still, and its number is the distance on
+their side. It uses 15 frames for a quick reaction and 20 for a typical one. Both can be changed.
 
-## Hitbox data
+### Someone else's bubble
 
-Most hitboxes come from recorded data. The six normal attacks that were missing from it have been measured in the game
-itself, and Fox's jab and aerials matched it exactly. Any other move without hitboxes, such as Kirby's Hammer in the air, is learned once the overlay has seen all of it, which can
-take a few uses.
+Run the Analyzer with their connect code, then pick them under **Player**. Set a port under **Second Player** to see two
+bubbles at once.
 
-Started with `--check-hitboxes`, the overlay compares every move used with the game's own hitboxes, and writes the result to
-`hitbox-check.txt` in `.bubble-theory` in your user folder. What it measured goes in `checked-moves.json` beside it.
+## Fixing problems
+
+| Problem | Try |
+|---|---|
+| The overlay does not line up with the game, even when paused | **Picture > Window and Scaling > Reset Alignment** |
+| It runs ahead of moving characters | raise **Delay** by 1 |
+| It trails behind moving characters | lower **Delay** by 1 |
+| The heatmap is choppy | lower **Frames Ahead**, or untick a port |
+| The edge is hard to see | set **Contrast** to *Border-High*, or raise the heatmap under **Overlay Opacities** |
+| Something covers too much of the game | lower it under **Picture > Overlay Opacities**. The heatmap, DI lines, full DI range and player bubble each have their own |
+| No separate rings for a matchup | run the latest Analyzer again. It takes 10 games against that character |
+| Nothing is drawn | check that you are not online, and that Dolphin is not in exclusive fullscreen |
+
+## More detail
 
 <details>
-<summary><b>What it does not model</b></summary>
+<summary><b>How exact is it?</b></summary>
 
-- **Projectiles** in flight are followed for everyone. Before they are fired they are predicted for Fox, Falco, Mario,
+- **Projectiles** in flight are followed for everyone. Before they are fired, they are predicted for Fox, Falco, Mario,
   Dr. Mario, Luigi, Pikachu, Pichu, Ness (PK Fire) and Sheik. Homing, returning and exploding ones are not foreseen.
 - **Movement:** landing on a platform from above, shield pushback, teetering and sloped edges are left out. Walk
   acceleration, wavedash speed and most ledge jump timings are approximate. Aerials are taken to be L-cancelled.
 - **Missing or partial moves:** the angle of Fire Fox and Fire Bird before they launch (they are taken to go up), charged
   neutral specials, Kirby's Hammer in the air, Thunder's self-hit and Kirby's copied abilities.
-- Hitboxes are drawn flat, without depth.
+- **Hitboxes** come from recorded data, and are drawn flat, without depth. A move without any is learned once the overlay
+  has seen all of it, which can take a few uses.
+- **DI lines** run through the middle of the body. The green diamond is the collision box the game uses for landing. What
+  KOs is worked out from the point the game itself uses, at their feet.
 
 </details>
 
@@ -133,6 +192,9 @@ With Python 3.12 installed, run `run.bat`. The first run installs what it needs 
     .\run.bat --help                      every option
     .\run.bat --window 12 --ports 1       starting values for the settings
     .\run.bat --check                     print what it reads from the game
+    .\run.bat --check-hitboxes            compare each move used with the game's own hitboxes
+
+`--check-hitboxes` writes `hitbox-check.txt` and `checked-moves.json` in `.bubble-theory` in your user folder.
 
 `python live.py --replay game.slp` draws the heatmap in its own window instead. It uses approximate movement values and
 leaves out projectiles in flight and edge cancels.
@@ -141,5 +203,3 @@ Tests: `pip install pytest`, then `pytest`. GitHub [builds the standalone progra
 from this repository.
 
 </details>
-
-See the [changelog](CHANGELOG.md) for what is new in each version.

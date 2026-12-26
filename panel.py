@@ -4,6 +4,7 @@ from PySide6 import QtCore, QtWidgets
 import bubble
 import common
 import moves
+import presets
 import reach
 
 LABELS = {"dash": "Dash", "wavedash": "Wavedash", "shorthop": "Short Hop",
@@ -23,17 +24,99 @@ def make_panel(args, on_close):
 
     panel = Panel(None, QtCore.Qt.WindowStaysOnTopHint)
     panel.setWindowTitle(f"Bubble Theory v{common.VERSION} Settings")
-    content = QtWidgets.QWidget()
-    column = QtWidgets.QVBoxLayout(content)
-    column.setSpacing(10)
     scroll = QtWidgets.QScrollArea()
     scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
     scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
     scroll.setWidgetResizable(True)
-    scroll.setWidget(content)
     outer = QtWidgets.QVBoxLayout(panel)
     outer.setContentsMargins(0, 0, 0, 0)
+    outer.setSpacing(0)
+
+    def refill():
+        """Show the settings as they are now, with the same sections open."""
+        heads = {h.objectName(): h.isChecked() for h in scroll.findChildren(QtWidgets.QToolButton)}
+        down = scroll.verticalScrollBar().value()
+        fill(panel, scroll, args)
+        for name, on in heads.items():
+            head = scroll.findChild(QtWidgets.QToolButton, name)
+            if head:
+                head.setChecked(on)
+        scroll.verticalScrollBar().setValue(down)
+
+    outer.addWidget(preset_bar(panel, args, refill))
     outer.addWidget(scroll)
+    fill(panel, scroll, args)
+    return panel
+
+
+def preset_bar(panel, args, refill):
+    """Choose, save and delete presets. Choosing one again undoes the changes made since."""
+    bar = QtWidgets.QWidget()
+    bar.setObjectName("preset_bar")
+    row = QtWidgets.QHBoxLayout(bar)
+    row.setContentsMargins(11, 9, 11, 4)
+    row.addWidget(QtWidgets.QLabel("Preset"))
+    box = QtWidgets.QComboBox()
+    box.setObjectName("preset")
+    box.setToolTip("Everything but Delay and Window and Scaling. The one chosen here is used again next time")
+    row.addWidget(box, 1)
+    save, delete = QtWidgets.QPushButton("Save"), QtWidgets.QPushButton("Delete")
+    for button, name in ((save, "preset_save"), (delete, "preset_delete")):
+        button.setObjectName(name)
+        row.addWidget(button)
+
+    def show():
+        data = presets.read()
+        box.clear()
+        box.addItems([presets.DEFAULT, *sorted(data["presets"], key=str.casefold)])
+        box.setCurrentText(data["chosen"])
+        delete.setEnabled(data["chosen"] != presets.DEFAULT)
+
+    def attempt(what, *values):
+        try:
+            what(*values)
+        except OSError as e:
+            QtWidgets.QMessageBox.warning(panel, "Presets", f"The presets could not be saved: {e.strerror or e}")
+        show()
+
+    def choose(_):
+        attempt(presets.apply, box.currentText(), args)
+        refill()
+
+    def ask_name():
+        now = "" if box.currentText() == presets.DEFAULT else box.currentText()
+        name, ok = QtWidgets.QInputDialog.getText(panel, "Save Preset", "Name", text=now)
+        name = " ".join(name.split())[:40]
+        if not ok or not name:
+            return
+        if name.casefold() == presets.DEFAULT.casefold():
+            QtWidgets.QMessageBox.information(panel, "Save Preset", "Default always stays as it is. Choose another name.")
+            return
+        known = {k.casefold(): k for k in presets.read()["presets"]}
+        name = known.get(name.casefold(), name)
+        if name != now and name.casefold() in known and QtWidgets.QMessageBox.question(
+                panel, "Save Preset", f"Replace {name}?") != QtWidgets.QMessageBox.Yes:
+            return
+        attempt(presets.save, name, args)
+
+    def ask_delete():
+        name = box.currentText()
+        if QtWidgets.QMessageBox.question(panel, "Delete Preset", f"Delete {name}?") == QtWidgets.QMessageBox.Yes:
+            attempt(presets.delete, name)                 # the settings themselves stay as they are
+
+    box.activated.connect(choose)
+    save.clicked.connect(lambda _=False: ask_name())
+    delete.clicked.connect(lambda _=False: ask_delete())
+    show()
+    return bar
+
+
+def fill(panel, scroll, args):
+    """The settings themselves, in place of any that are there."""
+    content = QtWidgets.QWidget()
+    column = QtWidgets.QVBoxLayout(content)
+    column.setSpacing(10)
+    scroll.setWidget(content)
 
     def fit_height():
         """As tall as the settings, but never taller than the screen."""
@@ -46,7 +129,7 @@ def make_panel(args, on_close):
         size = content.sizeHint()
         screen = QtWidgets.QApplication.primaryScreen().availableGeometry()
         wide = size.width() + scroll.verticalScrollBar().sizeHint().width()
-        panel.resize(max(wide, 340), min(size.height(), screen.height() - 60))
+        panel.resize(max(wide, 340), min(size.height() + panel.findChild(QtWidgets.QWidget, "preset_bar").sizeHint().height(), screen.height() - 60))
 
     def group(title, name, into=None):
         """A titled frame for settings that belong together; returns the layout for its rows."""
@@ -137,7 +220,7 @@ def make_panel(args, on_close):
     heat = group("Heatmap", "heatmap_group")
     number("Frames Ahead", "window", 1, 60, form=heat)
 
-    def port_ticks(name, prefix, form):
+    def port_ticks(name, prefix, form, label="Ports"):
         """One tick box per port, kept in a setting that lists the ticked ones."""
         row, chosen = QtWidgets.QHBoxLayout(), set(getattr(args, name))
 
@@ -151,7 +234,7 @@ def make_panel(args, on_close):
             box.setChecked(port in chosen)
             box.toggled.connect(lambda on, p=port: toggle(p, on))
             row.addWidget(box)
-        form.addRow("Ports", row)
+        form.addRow(label, row)
 
     port_ticks("ports", "port", heat)
 
@@ -167,13 +250,6 @@ def make_panel(args, on_close):
         "Border-High: like High, with a bright and black edge that stands out on any stage")
 
     choice("Outline/Fill", "show", (("Fill", "fill"), ("Outline", "outline"), ("Both", "both")), heat)
-    attacks = QtWidgets.QComboBox()
-    attacks.setObjectName("attacks")
-    for label, value in (("Both", "both"), ("Hitboxes", "hitboxes"), ("Grabs", "grabs")):
-        attacks.addItem(label, value)
-    attacks.setCurrentIndex(attacks.findData(args.attacks))
-    attacks.currentIndexChanged.connect(
-        lambda _: setattr(args, "attacks", attacks.currentData()))
     grabs = QtWidgets.QCheckBox("Grabs in Purple")
     grabs.setObjectName("grab_colour")
     grabs.setChecked(args.grab_colour)
@@ -183,24 +259,40 @@ def make_panel(args, on_close):
 
     # -- what counts as reach, for the heatmap and the reaction time bubble ------
     counted = group("Moves Counted", "counted_group")
-    counted.addRow("Attacks", attacks)
 
-    # -- DI lines ----------------------------------------------------------------
-    di_group = group("DI Lines", "di_group")
+    # -- DI, stun and combos ------------------------------------------------------
+    di_group = group("DI, Stun and Combos", "di_group")
 
-    lines = QtWidgets.QCheckBox("Show in Hitstun")
+    lines = QtWidgets.QCheckBox("Show DI Lines in Hitstun")
     lines.setObjectName("di_lines")
     lines.setChecked(args.di_lines)
     lines.toggled.connect(lambda v: setattr(args, "di_lines", v))
     di_group.addRow(lines)
-    port_ticks("di_ports", "di_port", di_group)
+    port_ticks("di_ports", "di_port", di_group, "DI Ports")
     full = QtWidgets.QCheckBox("Show Full DI Range")
     full.setObjectName("di_range")
     full.setToolTip("Everywhere DI could take them, until the stun is over. Red where it would KO")
     full.setChecked(args.di_range)
     full.toggled.connect(lambda v: setattr(args, "di_range", v))
     di_group.addRow(full)
+    plain = QtWidgets.QCheckBox("Show Trajectory for No DI")
+    plain.setObjectName("di_none")
+    plain.setToolTip("Where the hit would send them without DI, in hitlag, in flight and in true combos")
+    plain.setChecked(args.di_none)
+    plain.toggled.connect(lambda v: setattr(args, "di_none", v))
+    di_group.addRow(plain)
     number("Mark Every (Frames)", "di_step", 0, 60, form=di_group)
+
+    for name, text in (("stun", "Frames of Stun Remaining"), ("combo", "Can a Follow-Up Hit in Time?")):
+        tick = QtWidgets.QCheckBox(text)
+        tick.setObjectName(name)
+        tick.setChecked(getattr(args, name))
+        tick.toggled.connect(lambda v, name=name: setattr(args, name, v))
+        di_group.addRow(tick)
+    note = QtWidgets.QLabel("Follow-ups consider the moves ticked in Moves Counted.")
+    note.setObjectName("combo_note")
+    note.setWordWrap(True)
+    di_group.addRow(note)
 
     tick = QtWidgets.QCheckBox("Leave True Combos on Screen")
     tick.setObjectName("trail")
@@ -212,9 +304,7 @@ def make_panel(args, on_close):
     keep.setDecimals(1)
     keep.setSpecialValueText("Until Next")
     extras = []
-    for name, text in (("trail_hitboxes", "Show Successful Hitboxes"),
-                       ("trail_alone", "Hide the Heatmap While a Combo Is Shown"),
-                       ("trail_no_di", "Show Trajectory for No DI")):
+    for name, text in (("trail_alone", "Hide the Heatmap While a Combo Is Shown"),):
         tick = QtWidgets.QCheckBox(text)
         tick.setObjectName(name)
         tick.setChecked(getattr(args, name))
@@ -222,22 +312,25 @@ def make_panel(args, on_close):
         di_group.addRow(tick)
         extras.append(tick)
 
-    # -- stun --------------------------------------------------------------------
-    stunned = group("Stun and Combos", "stun_group")
-    for name, text in (("stun", "Frames of Stun Remaining"), ("combo", "Can a Follow-Up Hit in Time?")):
-        tick = QtWidgets.QCheckBox(text)
-        tick.setObjectName(name)
-        tick.setChecked(getattr(args, name))
-        tick.toggled.connect(lambda v, name=name: setattr(args, name, v))
-        stunned.addRow(tick)
-    note = QtWidgets.QLabel("Follow-ups consider the moves ticked in Moves Counted.")
-    note.setObjectName("combo_note")
-    note.setWordWrap(True)
-    stunned.addRow(note)
-
     # -- picture -----------------------------------------------------------------
     picture = group("Picture", "picture_group")
-    number("Opacity", "alpha", 0, 255, 10, form=picture)
+    clear = section("Overlay Opacities", "opacities", QtWidgets.QFormLayout, picture)
+    for label, name, most, tip in (
+            ("Heatmap", "alpha", 200, ""),
+            ("DI Lines", "di_opacity", 100, "Also true combos"),
+            ("Full DI Range", "range_opacity", 200, ""),
+            ("Player Bubble", "bubble_opacity", 200, "")):
+        box = QtWidgets.QSpinBox()
+        box.setObjectName(name)
+        box.setRange(0, most)
+        box.setSingleStep(10)
+        box.setSuffix("%")
+        box.setKeyboardTracking(False)
+        box.setToolTip(" ".join(filter(None, ("100% is the usual look.", tip))))
+        unit = common.ALPHA / 100 if name == "alpha" else 1        # the heatmap's is kept as 0-255
+        box.setValue(round(getattr(args, name) / unit))
+        box.valueChanged.connect(lambda v, name=name, unit=unit: setattr(args, name, round(v * unit)))
+        clear.addRow(label, box)
     number("Delay (Frames)", "delay", 0, 10, form=picture)
     detail = section("Outline and Pixel Size", "detail", QtWidgets.QFormLayout, picture)
     number("Outline Width", "outline_width", 1, 12, form=detail)
@@ -371,7 +464,8 @@ def make_panel(args, on_close):
         movement.addWidget(box)
 
     column.addStretch()
-    panel.findChild(QtWidgets.QToolButton, "movelist_head").setChecked(True)      # starts open
+    for name in ("movelist_head", "opacities_head"):         # these start open
+        panel.findChild(QtWidgets.QToolButton, name).setChecked(True)
 
     def show_relevant(*_):
         """Only settings that do something in the current mode."""
@@ -380,7 +474,7 @@ def make_panel(args, on_close):
         named(QtWidgets.QGroupBox, "bubble_group").setVisible(bubbles)
         named(QtWidgets.QGroupBox, "heatmap_group").setVisible(args.display != "bubble")
         named(QtWidgets.QGroupBox, "counted_group").setVisible(args.display != "bubble" or timed or args.combo)
-        stunned.setRowVisible(note, args.combo)
+        di_group.setRowVisible(note, args.combo)
         for row in (keep, *extras):
             di_group.setRowVisible(row, args.trail)
         ring.setRowVisible(matchups, args.bubble == "habits")
@@ -399,4 +493,3 @@ def make_panel(args, on_close):
     for name in ("me", "second"):
         content.findChild(QtWidgets.QSpinBox, name).valueChanged.connect(show_relevant)
     show_relevant()
-    return panel

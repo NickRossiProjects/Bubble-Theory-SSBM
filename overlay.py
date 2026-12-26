@@ -23,6 +23,7 @@ import di
 import learn
 import memory
 import panel
+import presets
 import reach
 import stats
 import styles
@@ -466,6 +467,7 @@ class Source:
         self.checking = None                    # the follow-up check being worked out
         self.falling = {}                       # projectile -> (time, speed, gravity)
         self.areas = []                         # where DI could take them: [(di.area(), whether it is still open, lift)]
+        self.plains = []                        # their paths without DI, once it is decided: [(port, world points, whether it KOs, lift)]
         self.lifts = {}                         # how far above their feet to draw it: {port: units}
         self.hits = {}                          # the last reading in hitlag: {port: (launch, frame, area once released)}
         self.lines = []                         # DI paths: [(kind, world points, frames of hitstun)]
@@ -550,14 +552,25 @@ class Source:
     def settings(self):
         a = self.args
         return (a.window, common.enabled(a), common.cell(a), a.contrast, a.alpha, a.show,
-                common.line_width(a), a.grab_colour, a.attacks, common.moves_off(a),
+                common.line_width(a), a.grab_colour, common.moves_off(a),
                 common.detail(a), a.display, "all" if a.display == "bubble" else a.region, frozenset(a.ports),
                 tuple((b, b.port(), b.spans()) for b in (self.one, self.two)
                       if b.port() and b.kind == "time"))
 
+    def choices(self, launch):
+        """The paths to draw. In hitlag: as they hold the stick now, and without DI if that is asked for or the same."""
+        paths = di.paths(launch)
+        if launch.hitlag <= 0:
+            return paths
+        none, held = paths[0], paths[3:]                   # between them, the strongest DI: di.area() covers it
+        return [none, *held] if self.args.di_none or not held else held
+
     def ranges(self, launches, count):
-        """Everywhere DI could take each of them. It stays until the stun is over, to compare with where they went."""
-        out = []
+        """Where DI could take each of them, and the path without any, for those who are flying.
+
+        Both stay until the stun is over, to compare with where they went.
+        """
+        out, plains = [], []
         for port in set(self.hits) - set(launches):
             del self.hits[port]                            # they can act again
         for port, launch in launches.items():
@@ -565,19 +578,21 @@ class Source:
                 self.hits.pop(port, None)
             elif launch.hitlag > 0:
                 self.hits[port] = launch, count, None
-                if port in self.args.di_ports:
+                if port in self.args.di_ports and self.args.di_range:
                     out.append((di.area(launch), True, self.lifts[port]))
             elif port in self.hits:
                 hit, since, area = self.hits[port]
                 if not 0 <= count - since <= hit.hitstun + 5:      # the replay jumped
                     del self.hits[port]
                     continue
-                if area is None:
+                if area is None and self.args.di_range:
                     area = di.area(di.released(hit))
                     self.hits[port] = hit, since, area
-                if port in self.args.di_ports:
+                if port in self.args.di_ports and self.args.di_range:
                     out.append((area, False, self.lifts[port]))
-        return [shown for shown in out if shown[0]]
+                if port in self.args.di_ports and self.args.di_none:
+                    plains.append((port, *di.trace(hit, hit.kbx, hit.kby), self.lifts[port]))
+        return [shown for shown in out if shown[0]], plains
 
     def note_contacts(self, players):
         """Remember which hit of a move has connected, so it is not counted as its own follow-up."""
@@ -591,7 +606,7 @@ class Source:
 
     def judge(self, players, launches, settings):
         """Whether the nearest opponent can hit each stunned character in time."""
-        enabled, attacks, off = settings[1], settings[8], settings[9]
+        enabled, off = settings[1], settings[8]
         out = {}
         for key, p, _, _, _, shield in players:
             left, kind = combo.stun(p, shield)
@@ -608,7 +623,7 @@ class Source:
             for ahead in sorted({min(full, combo.SOON), full}):
                 grid = common.select(*reach.compute(foe, ahead, values, enabled, combo.CELL, split_grabs=True, off=off,
                                                     projectiles=shots, edges=edges, stun=stun, spent=spent),
-                                     attacks, False)[0]
+                                     False)[0]
                 verdict, frames = combo.judge(
                     combo.reachable(grid), (foe.position.x, foe.position.y), paths,
                     max(p.hitlag_left, 0), min(left, combo.LONGEST), grounded=launch is None)
@@ -618,7 +633,7 @@ class Source:
         return out
 
     def render(self, players, launches, settings):
-        window, enabled, cell, contrast, alpha, show, width, purple, attacks, off, detail, *rest = settings
+        window, enabled, cell, contrast, alpha, show, width, purple, off, detail, *rest = settings
         display, region, shown, timed = rest
         several = len({k[0] for k, *_ in players if k[0] in shown}) > 1
 
@@ -643,10 +658,10 @@ class Source:
                 grid, grabs = reach.compute(p, window, values, enabled, cell, split_grabs=True,
                                             off=off, projectiles=shots, edges=edges, stun=stun)
                 if region != "all":                               # put together below, once everyone's is known
-                    kept = common.select(grid, grabs, attacks, purple and region == "exclusion")
+                    kept = common.select(grid, grabs, purple and region == "exclusion")
                     cached = self.cache[port] = (key, np.zeros((0, 0, 4), np.uint8), (0, 0, 0, 0), *kept)
                     return port, cached[1], p, cached[2]
-                grid, grabs = common.select(grid, grabs, attacks, purple)
+                grid, grabs = common.select(grid, grabs, purple)
                 image, *place = common.heat_rgba(grid, window, contrast,
                                                  port[0] if several else None, alpha,
                                                  show, width, grabs, detail, crop_only=True,
@@ -708,7 +723,7 @@ class Source:
             self.history.clear()
             self.ready.clear()
             self.before = None
-            self.drawn, self.job, self.checking, self.lines, self.marks, self.areas = [], None, None, [], [], []
+            self.drawn, self.job, self.checking, self.lines, self.marks, self.areas, self.plains = [], None, None, [], [], [], []
             self.stuns, self.verdicts, self.hits, self.lifts = [], {}, {}, {}
             self.trail.reset()
             self.one.clear()
@@ -721,14 +736,13 @@ class Source:
         if not (self.args.trail or self.args.di_lines):
             self.trail.reset()
         flying = [(port, l) for port, l in launches.items() if self.args.di_lines and port in self.args.di_ports]
-        # Without the paths of the strongest DI (the second and third): the area shows those, and all between them.
         # All of it is worked out for the point the game moves, at their feet, and drawn through the middle of the body.
         # How far up that is stays the same for as long as they are stunned: the body turns, which would shake the lines.
         self.lifts = {port: self.lifts.get(port, di.middle(l)) for port, l in launches.items()}
         flying = [(l, self.lifts[port]) for port, l in flying]
         self.lines = [(kind, [(x, y + up) for x, y in points], l.hitstun) for l, up in flying
-                      for k, (kind, points) in enumerate(di.paths(l)) if k not in (1, 2)]
-        self.areas = self.ranges(launches, count) if self.args.di_range and self.args.di_lines else []
+                      for k, (kind, points) in enumerate(self.choices(l))]
+        self.areas, self.plains = self.ranges(launches, count) if self.args.di_lines else ([], [])
         self.marks = [((l.x, l.y + up), di.box(l)) for l, up in flying]
         self.stuns = []
         if self.args.stun or self.args.combo:
@@ -871,6 +885,8 @@ def make_widget(source, args, pid=None):
             painter.resetTransform()           # key: which ports are being drawn
             painter.setRenderHint(QtGui.QPainter.Antialiasing)
             showing = [b for b in (source.one, source.two) if b.bubble]
+            solid = common.ALPHA * args.bubble_opacity / 100
+            painter.setOpacity(min(1.0, args.bubble_opacity / 100))       # the rings; the inside goes by `solid`
             for b in showing:
                 quick, typical, state = b.bubble
                 # Two bubbles are told apart by port colour, one keeps red and amber.
@@ -886,10 +902,11 @@ def make_widget(source, args, pid=None):
                     paths.append(path)
                 # Amber is only the band between the two; the part the opponent is in is stronger.
                 for i, path in ((1, paths[1].subtracted(paths[0])), (0, paths[0])):
-                    strength = args.alpha * (7 if state == i else 3) // 10
+                    strength = solid * (7 if state == i else 3) / 10
                     if len(showing) == 2:
-                        strength = args.alpha * (5 if state == i else 2 if i == 0 else 1) // 10
-                    painter.fillPath(path, QtGui.QColor(*colours[i], min(255, strength)))
+                        strength = solid * (5 if state == i else 2 if i == 0 else 1) / 10
+                    strength /= max(painter.opacity(), 0.01)
+                    painter.fillPath(path, QtGui.QColor(*colours[i], min(255, int(strength + 1e-6))))
                 for i in (1, 0):
                     line = QtCore.Qt.DashLine if i == 1 and len(showing) == 2 else QtCore.Qt.SolidLine
                     for tint, thick in (((0, 0, 0, 150), 5), (colours[i], 2 + 2 * (state == i))):
@@ -913,6 +930,41 @@ def make_widget(source, args, pid=None):
                     painter.strokePath(text, QtGui.QPen(QtGui.QColor(0, 0, 0), 5, QtCore.Qt.SolidLine,
                                                         QtCore.Qt.RoundCap, QtCore.Qt.RoundJoin))
                     painter.fillPath(text, QtGui.QColor(*(round(c + (255 - c) * .35) for c in tint)))
+
+            painter.setOpacity(1)
+            for area, still, up in source.areas if args.range_opacity else ():
+                strong = args.range_opacity / 100
+                strong *= 1 if still else 0.6              # their DI is decided: fainter, under the path they took
+                curves = [line for frame in di.ticks([0, *area.marks], args.di_step) for line in area.marks[frame]]
+                parts = [*area.safe, *area.ko, *curves]
+                flat, at = place([point for part in parts for point in part], up), 0      # all at once is much quicker
+                shapes = QtGui.QPainterPath(), QtGui.QPainterPath(), QtGui.QPainterPath()
+                for i, part in enumerate(parts):
+                    which = 0 if i < len(area.safe) else 1 if i < len(area.safe) + len(area.ko) else 2
+                    shapes[which].addPolygon(QtGui.QPolygonF(flat[at:at + len(part)]))
+                    if which < 2:                          # odd-even, so that a hole stays one
+                        shapes[which].closeSubpath()
+                    at += len(part)
+                # Gray stands for no port. The fill shows on dark stages, its darker edge on light ones.
+                for shape, kind, fill, edge in zip(shapes, ("max", "ko"), (100, 70), ((62, 66, 78), common.DI_COLOURS["ko"])):
+                    if not shape.isEmpty():
+                        painter.setPen(QtGui.QPen(QtGui.QColor(*edge, min(255, int(200 * strong))), 1))
+                        painter.setBrush(QtGui.QColor(*common.DI_COLOURS[kind], min(255, int(fill * strong))))
+                        painter.drawPath(shape)
+                painter.setBrush(QtCore.Qt.NoBrush)
+                painter.setPen(QtGui.QPen(QtGui.QColor(235, 238, 245, min(255, int(150 * strong))), 1))
+                painter.drawPath(shapes[2])
+            # Drawn apart and laid over the game as one, when it is see-through: the pieces of a line overlap.
+            screen, layer = painter, None
+            if args.di_opacity < 100 and (kept or source.lines or source.marks):
+                dense = self.devicePixelRatioF()
+                layer = QtGui.QImage(max(int(pw * dense), 1), max(int(ph * dense), 1), QtGui.QImage.Format_ARGB32_Premultiplied)
+                layer.setDevicePixelRatio(dense)
+                layer.fill(0)
+                painter = QtGui.QPainter(layer)
+                painter.setRenderHint(QtGui.QPainter.Antialiasing)
+                painter.setFont(screen.font())
+                painter.translate(-x, -y)
 
             def graded(line, kind, left):
                 """A line whose colour follows the stun left at each point."""
@@ -956,7 +1008,7 @@ def make_widget(source, args, pid=None):
             body = lambda combo_: trail.BODY if combo_ is None or combo_.lift is None else combo_.lift
             for done in kept:
                 for hit in done.hits:           # where they really went, over where no DI would have led
-                    if args.trail_no_di and len(hit.plain) > 1:
+                    if args.di_none and len(hit.plain) > 1:
                         line = QtGui.QPolygonF(place(hit.plain, body(done)))
                         painter.setPen(QtGui.QPen(QtGui.QColor(*common.DI_COLOURS["none"], 110), 1.5, QtCore.Qt.DashLine))
                         painter.drawPolyline(line)
@@ -965,15 +1017,6 @@ def make_widget(source, args, pid=None):
                         graded(place(hit.path, body(done)), "path", [full if v is None else v for v in hit.left])
                 final, taken = {hit.number: hit for hit in done.hits}, []      # a drill's last kick decides
                 for hit in done.hits:
-                    tint = QtGui.QColor(*common.PORT_COLOURS[hit.port])
-                    soft = QtGui.QColor(tint)
-                    soft.setAlpha(45)
-                    for cx, cy, r in hit.circles if args.trail_hitboxes else ():
-                        middle, side = place([(cx, cy), (cx + r, cy)])
-                        size = abs(side.x() - middle.x())
-                        painter.setBrush(soft)
-                        painter.setPen(QtGui.QPen(tint, 2))
-                        painter.drawEllipse(middle, size, size)
                     painter.setBrush(QtGui.QColor(255, 255, 255))
                     painter.setPen(QtGui.QPen(QtGui.QColor(0, 0, 0), 2))
                     dot, = place(hit.path[:1], body(done))
@@ -985,27 +1028,12 @@ def make_widget(source, args, pid=None):
                             stick_gate(dot, hit)
                             words += f", {trail.di_words(hit)}"
                         tag(dot, words, taken)
-            for area, still, up in source.areas:
-                strong = 1 if still else 0.6               # their DI is decided: fainter, under the path they took
-                curves = [line for frame in di.ticks([0, *area.marks], args.di_step) for line in area.marks[frame]]
-                parts = [*area.safe, *area.ko, *curves]
-                flat, at = place([point for part in parts for point in part], up), 0      # all at once is much quicker
-                shapes = QtGui.QPainterPath(), QtGui.QPainterPath(), QtGui.QPainterPath()
-                for i, part in enumerate(parts):
-                    which = 0 if i < len(area.safe) else 1 if i < len(area.safe) + len(area.ko) else 2
-                    shapes[which].addPolygon(QtGui.QPolygonF(flat[at:at + len(part)]))
-                    if which < 2:                          # odd-even, so that a hole stays one
-                        shapes[which].closeSubpath()
-                    at += len(part)
-                # Gray stands for no port. The fill shows on dark stages, its darker edge on light ones.
-                for shape, kind, fill, edge in zip(shapes, ("max", "ko"), (100, 70), ((62, 66, 78), common.DI_COLOURS["ko"])):
-                    if not shape.isEmpty():
-                        painter.setPen(QtGui.QPen(QtGui.QColor(*edge, int(200 * strong)), 1))
-                        painter.setBrush(QtGui.QColor(*common.DI_COLOURS[kind], int(fill * strong)))
-                        painter.drawPath(shape)
-                painter.setBrush(QtCore.Qt.NoBrush)
-                painter.setPen(QtGui.QPen(QtGui.QColor(235, 238, 245, int(150 * strong)), 1))
-                painter.drawPath(shapes[2])
+            drawn = {key[0] for key, v in source.trail.victims.items() if v.combo in kept}      # by their combo
+            for port, points, ko, up in source.plains:
+                if port not in drawn:
+                    tint = common.DI_COLOURS["ko" if ko else "none"]
+                    painter.setPen(QtGui.QPen(QtGui.QColor(*tint, 170), 1.5, QtCore.Qt.DashLine))
+                    painter.drawPolyline(QtGui.QPolygonF(place(points, up)))
             for kind, points, stun in source.lines:
                 line, left = place(points), [max(stun - i, 0) for i in range(len(points))]
                 graded(line, kind, left)
@@ -1044,6 +1072,12 @@ def make_widget(source, args, pid=None):
                         dot, = place(hit.path[:1], body(hit.combo))
                         stick_gate(dot, hit)
                         tag(dot, trail.di_words(hit), [])
+            if layer:
+                painter.end()
+                painter = screen
+                painter.setOpacity(args.di_opacity / 100)
+                painter.drawImage(QtCore.QPointF(x, y), layer)
+                painter.setOpacity(1)
             def sign(player, rows):
                 """Lines of (text, size, colour) on a dark panel above a character's head."""
                 spot = [(player.position.x, player.position.y + 19, 0)]
@@ -1147,7 +1181,8 @@ def make_widget(source, args, pid=None):
     return Overlay()
 
 
-def parse(argv=None):
+def parse(argv=None, start=None):
+    """start: settings to begin with instead of the usual ones, from a preset. Options given still win."""
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", action="version", version=f"Bubble Theory v{common.VERSION}")
@@ -1156,7 +1191,7 @@ def parse(argv=None):
     common.add_arguments(ap)
     ap.add_argument("--no-panel", action="store_true", help="do not show the settings window")
     ap.add_argument("--delay", type=int, default=1, help="frames to lag, to match the picture")
-    ap.add_argument("--alpha", type=int, default=110, help="opacity 0-255")
+    ap.add_argument("--alpha", type=int, default=common.ALPHA, help="opacity of the heatmap, 0-255")
     ap.add_argument("--picture-aspect", type=float,
                     help="shape of the game picture (default: detected from the window)")
     ap.add_argument("--camera-aspect", type=float, help="set 1.2173 if you stretch to 4:3")
@@ -1173,9 +1208,13 @@ def parse(argv=None):
     ap.add_argument("--window-y", type=int, default=0, help="move the overlay down, pixels")
     ap.add_argument("--rect", type=lambda s: [int(v) for v in s.split(",")],
                     help="x,y,width,height of the game picture (needed outside Windows)")
+    if start:
+        ap.set_defaults(**start)
     args = ap.parse_args(argv)
     if args.window < 1 or args.window > 60 or not 0.15 <= args.cell <= 3:
         ap.error("--window must be 1-60 and --cell 0.15-3")
+    if not (0 <= args.di_opacity <= 100 and 0 <= args.range_opacity <= 200 and 0 <= args.bubble_opacity <= 200):
+        ap.error("--di-opacity must be 0-100, --range-opacity and --bubble-opacity 0-200")
     if not 0 <= args.di_step <= 60:
         ap.error("--di-step must be 0-60")
     if not 0.1 <= args.outline_cell <= 3:
@@ -1200,7 +1239,17 @@ def parse(argv=None):
     args.react_first = min(args.react_first, args.react)
     args.auto_shape = args.picture_aspect is None
     args.picture_aspect = args.picture_aspect or 73 / 60
+    args.choices = {a.dest: a.choices for a in ap._actions if a.choices}
+    args.choices["player"] = args.choices["player2"] = list(known)
+    args.usual = presets.current(args) if argv == [] and not start else parse([]).usual
     return args
+
+
+def parse_with_preset(argv=None):
+    """The options, on top of the preset that was chosen last."""
+    args, data = parse(argv), presets.read()
+    values = data["presets"].get(data["chosen"])
+    return parse(argv, presets.usable(values, args)) if values else args
 
 
 def g_values(game, port):
@@ -1259,7 +1308,7 @@ def self_test(out):
 
 
 def main():
-    args = parse()
+    args = parse_with_preset()
     if sys.platform == "win32":
         use_real_pixels()
     if args.self_test:

@@ -2,6 +2,15 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.64** Overlay Opacities is at the top of Picture and starts open.
+- **v33.63** The "Attacks" dropdown is gone: tick or untick Grabs in Moves Counted instead.
+- **v33.62** Presets: save the settings under a name at the top of the settings window, and switch between them. The one chosen
+  last is used again next time.
+- **v33.61** Separate opacities for the heatmap, DI lines, full DI range and player bubble, under Picture > Overlay Opacities. 100% is
+  the usual look. They replace "Opacity".
+- **v33.60** "Show Trajectory for No DI" is next to "Show Full DI Range", and also works for the DI lines: in hitlag and until the
+  stun is over. Without it, only the DI they are holding is shown. Clearer READMEs.
+- **v33.59** One section, "DI, Stun and Combos", instead of two. "Show Successful Hitboxes" is gone.
 - **v33.58** "Leave True Combos on Screen" and its settings are under DI Lines. "Show Full DI Range" starts switched off.
   The heatmap's "Show" is now called "Outline/Fill".
 - **v33.57** The DI area is gray instead of blue, so that it is not taken for port 2 and only the red of a KO stands out.
