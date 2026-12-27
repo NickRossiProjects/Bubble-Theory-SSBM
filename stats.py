@@ -32,10 +32,17 @@ class Stats:
     bair: int
     uair: int
     dair: int
+    jump_x: float = 1.0        # sideways speed that the stick adds to a jump off the ground
+    jump_carry: float = 0.8    # how much of the speed on the ground a jump keeps
+    jump_x_max: float = 1.5    # and the most the two can come to
+    jump_x_air: float = 0.9    # sideways speed of a midair jump, which replaces what they had
+    air_friction: float = 0.016
+    walk_start: float = 0.25   # speed of the first step of a walk
+    dash_accel: float = 0.1    # and how much faster a dash gets on every frame
     air_jumps: tuple = ()  # Jigglypuff and Kirby: the speed each of their midair jumps starts with, before gravity
 
 
-NAMES = [f.name for f in fields(Stats) if f.name != "air_jumps"]
+NAMES = [f.name for f in fields(Stats) if f.name not in ("air_jumps", "walk_start", "dash_accel")]
 
 #             walk fric  dash run sq full  hop   dj  j  grav  fall accel air   ff  lvx lvy land n  f  b  u  d
 _TABLE = {
@@ -56,4 +63,17 @@ for _char in (C.MARIO, C.DK, C.KIRBY, C.BOWSER, C.LINK, C.YLINK, C.NESS, C.POPO,
     _TABLE[_char] = _TABLE[C.DOC]
 CHARACTERS = tuple(_TABLE)
 FALLBACK = {c: Stats(*v) for c, v in _TABLE.items()}
+# Measured in replays: jump_x, jump_carry, jump_x_max, jump_x_air, air_friction
+_JUMPS = {
+    C.FOX: (.72, .83, 1.7, .9, .02), C.FALCO: (.7, 1.0, 1.7, .94, .02), C.MARTH: (1.0, .8, 1.2, 1.0, .005),
+    C.SHEIK: (.8, .8, 1.4, 1.0, .04), C.JIGGLYPUFF: (.7, 1.0, 1.08, .62, .05), C.CPTFALCON: (.95, .75, 2.1, .97, .01),
+    C.PEACH: (.7, .7, 1.06, .97, .005), C.LUIGI: (.75, .8, .75, .9, .01),
+}
+_STEPS = {C.FOX: (.3, .12), C.FALCO: (.3, .12), C.MARTH: (.15, .06), C.SHEIK: (.3, .1), C.JIGGLYPUFF: (.26, .1),
+          C.CPTFALCON: (.25, .16), C.PEACH: (.3, .12), C.LUIGI: (.2, .08), C.DOC: (.2, .08)}       # walk_start, dash_accel
+for _char, _values in _STEPS.items():
+    FALLBACK[_char].walk_start, FALLBACK[_char].dash_accel = _values
+for _char, _values in _JUMPS.items():
+    _s = FALLBACK[_char]
+    _s.jump_x, _s.jump_carry, _s.jump_x_max, _s.jump_x_air, _s.air_friction = _values
 FALLBACK[C.JIGGLYPUFF].air_jumps = 1.65, 1.59, 1.47, 1.36, 1.25        # measured in replays

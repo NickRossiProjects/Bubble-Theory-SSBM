@@ -9,7 +9,6 @@ from melee import Character as C
 
 GROUND = [[i] for i in (44, 51, 53, 55, 56, 57, 60, 63, 64, 212)]
 AERIALS = [65, 66, 67, 68, 69]
-DASH = [[50], [214]]
 STANDARD_GRABS = (212, 214)            # standing and running grab
 COMMAND_GRABS = {
     C.CPTFALCON: (353, 354), C.GANONDORF: (353, 354), C.BOWSER: (347, 353), C.YOSHI: (346, 351),
@@ -27,6 +26,23 @@ OUT_OF_SHIELD = [[212], [63]]          # grab, jump-cancelled up smash
 # Jigglypuff and Kirby jump again and again in midair. These are the states of those jumps, and the frame of one
 # from which the next can come out (measured with Jigglypuff in replays; the game itself says when it is that far).
 MULTIJUMPERS, MULTIJUMP, JUMP_AGAIN = (C.JIGGLYPUFF, C.KIRBY), range(341, 346), 28
+# The double jumps of these characters follow an animation instead of starting at a speed: how far up they go on each
+# frame, measured in replays. An attack ends it, and they go on from the speed they had. Mewtwo's is like it, but there
+# was no replay of him to measure.
+JUMP_ANIMATION = {
+    C.PEACH: (0, -0.67, -0.83, -0.81, -0.62, -0.25, 0.1, 0.29, 0.46, 0.6, 0.73, 0.84, 0.92, 0.99, 1.04, 1.06,
+        1.07, 1.05, 1.02, 0.96, 0.95, 0.99, 1.02, 1.05, 1.07, 1.09, 1.1, 1.11, 1.11, 1.1, 1.09, 1.08, 1.05,
+        1.03, 1, 0.96, 0.91, 0.87, 0.82, 0.78, 0.74, 0.69, 0.64, 0.59, 0.54, 0.48, 0.42, 0.36, 0.3, 0.23, 0.12,
+        -0.03, -0.15, -0.24, -0.3, -0.33, -0.33, -0.31, -0.25, -0.17),
+    C.NESS: (0, 0.3, 0.58, 0.72, 0.72, 0.57, 0.51, 0.63, 0.75, 0.86, 0.96, 1.06, 1.15, 1.23, 1.31, 1.39, 1.45,
+        1.51, 1.57, 1.62, 1.66, 1.7, 1.74, 1.73, 1.68, 1.63, 1.59, 1.53, 1.48, 1.42, 1.36, 1.3, 1.23, 1.16,
+        1.09, 1.02, 0.94, 0.87, 0.79, 0.7, 0.62, 0.53, 0.44, 0.34, 0.25, 0.15, 0.05, -0.03, -0.1, -0.17, -0.25,
+        -0.34, -0.44, -0.64, -0.91, -1.11, -1.25, -1.32),
+    C.YOSHI: (0, -0.78, -0.67, -0.56, -0.44, -0.32, -0.19, -0.07, 0.26, 0.64, 0.98, 1.28, 1.54, 1.76, 1.94,
+        2.08, 2.18, 2.24, 2.27, 2.23, 2.16, 2.1, 2.03, 1.96, 1.9, 1.83, 1.76, 1.69, 1.63, 1.56, 1.49, 1.43,
+        1.36, 1.29, 1.23, 1.16, 1.09, 1.02, 0.96, 0.89, 0.83, 0.76, 0.69, 0.63, 0.56, 0.49, 0.43, 0.36),
+}
+DOUBLE_JUMPING = (27, 28)
 # Jigglypuff's Rest is one of four states (facing x ground/air); only one was recorded.
 REST_ALIASES = {369: 371, 370: 371, 372: 371}
 

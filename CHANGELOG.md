@@ -2,6 +2,11 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.88** Movement on the ground and jumps out of it go by the game's own rules, checked against replays. Jumps out of a
+  dash or run carry their speed, so the heatmap reaches further ahead of anyone moving fast. A new dash takes a frame to
+  start moving, tilts and jabs wait until a run has been stopped, and walking builds up speed as it should. Wavedashes
+  slide along first and are over a frame sooner. Midair jumps start at the right speed, and ledge jumps take as long as
+  each character's do. Peach's, Ness's and Yoshi's double jumps rise as slowly as they really do.
 - **v33.86** Jigglypuff's and Kirby's midair jumps get weaker one after the other, and they have to wait before the next
   one, as in the game.
 - **v33.85** In a teams match everyone gets a color of their team: red and orange, blue and blue-purple, or green and

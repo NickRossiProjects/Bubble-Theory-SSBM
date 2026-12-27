@@ -47,6 +47,7 @@ ATTRIBUTES = {
     "full_vy": 0x150, "hop_vy": 0x15C, "dj_mult": 0x160, "max_jumps": 0x168,
     "gravity": 0x16C, "fall": 0x170, "air_accel": 0x178, "air_speed": 0x17C,
     "fast_fall": 0x184, "ledge_vx": 0x1B8, "ledge_vy": 0x1BC, "land": 0x1F4,
+    "jump_x": 0x14C, "jump_carry": 0x154, "jump_x_max": 0x158, "jump_x_air": 0x164, "air_friction": 0x180,
     "nair": 0x1F8, "fair": 0x1FC, "bair": 0x200, "uair": 0x204, "dair": 0x208,
 }
 assert set(ATTRIBUTES) == set(NAMES)
@@ -59,6 +60,7 @@ with open(os.path.join(os.path.dirname(melee.__file__), "actiondata.csv")) as f:
 class Fighter(melee.PlayerState):
     """A character as read from the game, with what melee.PlayerState has no room for."""
     lag_left = None            # frames until a laggy landing or a throw is over
+    jump_frames = None         # Peach, Ness and Yoshi: frames of their double jump so far
     jump_wait = None           # Jigglypuff and Kirby: frames until they can jump again, during a midair jump
 
 
@@ -139,6 +141,8 @@ class Melee:
                 player.lag_left = max(round((moves.LANDING_FRAMES - shown) / rate), 0)
             elif action_id in moves.THROWS and char in moves.THROW_LENGTH:
                 player.lag_left = moves.throw_left(char, action_id, shown, rate)
+        if char in moves.JUMP_ANIMATION and action_id in moves.DOUBLE_JUMPING:
+            player.jump_frames = int(shown) + 1
         if char in moves.MULTIJUMPERS and action_id in moves.MULTIJUMP:
             ready = self.u32(fp + 0x2200)                  # set by the animation
             player.jump_wait = 1 if ready else max(moves.JUMP_AGAIN - int(shown), 1)
@@ -355,8 +359,11 @@ class Melee:
         for name in ("squat", "land", "nair", "fair", "bair", "uair", "dair"):
             values[name] = int(round(values[name]))
         values["air_accel"] += self.floats(fp + 0x174)[0]        # stick part + base part
+        values["walk_start"] = sum(self.floats(fp + 0x110, 2))
+        values["dash_accel"] = sum(self.floats(fp + 0x130, 2))
         if self.u32(fp + 0x04) in (c.value for c in moves.MULTIJUMPERS):
             table = self.u32(fp + 0x2D0)
             if self.valid(table):
                 values["air_jumps"] = self.floats(table + 0x14, 5)
+                values["jump_x_air"] = self.floats(table + 0x08)[0]
         return Stats(**values)

@@ -1580,3 +1580,147 @@ def test_midair_jumps_are_read_from_the_game():
     assert game.player(1).jump_wait == 18 and game.player(2).jump_wait is None
     ready[0] = 1
     assert game.player(1).jump_wait == 1
+
+
+def planner(char, window=12, edges=None, **more):
+    out = reach.Planner(player(char, **more), stats.FALLBACK[char], window, reach.ALL, reach.Canvas(window, 1.0))
+    out.edges = edges
+    return out
+
+
+def steps(path):
+    return np.diff(path[:, 0]).round(2).tolist()
+
+
+def test_a_jump_out_of_a_run_keeps_its_speed():
+    """Frame by frame as in a replay: Fox running at 2.2, jumping with the stick forward."""
+    p = planner(melee.Character.FOX, 7)
+    p.jumps_from_ground(0.0, 0.0, 2.2, 0, 0.0, True)
+    forward = max(p.paths, key=lambda path: path[-1, 0])
+    assert forward[3, 0] == pytest.approx(2.04 + 1.88 + 1.72) and steps(forward)[3:] == [1.7, 1.68, 1.66, 1.64]
+    assert [1.43, 1.41, 1.39, 1.37] in [steps(path)[3:] for path in p.paths]         # stick let go: 0.83 of it
+    p = planner(melee.Character.FALCO, 7)
+    p.jumps_from_ground(0.0, 0.0, 1.9, 0, 0.0, True)
+    assert p.paths[0][5, 0] == pytest.approx(1.34 + 1.26 + 1.18 + 1.1 + 1.02)        # no faster than his run
+
+
+def test_speed_in_the_air():
+    fox = planner(melee.Character.FOX, 6)
+    assert steps(fox.fly(0, 0, 1.7, 3.0, 0, 1, None)[0]) == [1.68, 1.66, 1.64, 1.62, 1.6, 1.58]
+    assert steps(fox.fly(0, 0, 1.7, 3.0, 0, -1, None)[0])[:3] == [1.62, 1.54, 1.46]
+    assert steps(fox.fly(0, 0, 0.8, 3.0, 0, 1, None)[0])[:3] == [0.83, 0.83, 0.83]
+    assert steps(fox.fly(0, 0, -0.03, 3.0, 0, 0, None)[0])[:3] == [-0.01, 0.0, 0.0]
+    jumped = fox.fly(0, 0, 1.7, 0.0, 0, -1, None, jump_at=2, jump_speed=fox.midair_jump(1))[0]
+    assert steps(jumped)[1] == -0.88 and np.diff(jumped[:, 1])[1] == pytest.approx(4.186)      # starts afresh
+    assert all(len(fox.fly(0, 0, 1.0, 1.0, t0, 1, None)[0]) == 7 for t0 in (0, 5, 6, 9))
+
+
+def test_running_off_an_edge_before_the_jump():
+    p = planner(melee.Character.FOX, 8, edges=(-50.0, 3.0))
+    p.jumps_from_ground(0.0, 0.0, 2.2, 0, 0.0, True)
+    assert max(path[-1, 1] for path in p.paths) < 40 and p.drops             # it falls, and no more than drifts
+    assert max(steps(path)[-1] for path in p.paths) <= 0.9
+
+
+def test_someone_dashing_reaches_further_ahead():
+    def farthest(action, speed):
+        grid = reach.compute(player(melee.Character.FOX, action, speed_ground_x_self=speed), 7, enabled=frozenset(("shorthop",))) <= 7
+        return np.flatnonzero(grid.any(0)).max()
+    assert farthest(21, 2.2) > farthest(14, 0.0) + 3
+
+
+def ground(p, kind):
+    """{frame: the places it can start from}"""
+    out = {}
+    for t, x, _, face in p.ground.get(kind, {}).values():
+        out.setdefault(t, set()).add((round(x, 2), face))
+    return out
+
+
+def test_a_new_dash_takes_a_frame_to_move():
+    p = planner(melee.Character.FOX, 8)
+    p.dash(0.0, 0.0, 0, 1)
+    dash = {t: max(x for x, _ in spots) for t, spots in ground(p, "dash").items()}
+    assert dash == {1: 0.0, 2: 2.02, 3: 4.16, 4: 6.36, 5: 8.56, 6: 10.76, 7: 12.96}        # as in replays
+    assert min(ground(p, "dashattack")) == 4 and max(ground(p, "fsmash")) == 3
+    p = planner(melee.Character.FOX, 8)
+    p.dash(0.0, 0.0, 0, -1)
+    assert min(ground(p, "dash")) == min(ground(p, "dashattack")) == 2                     # turned around: at once
+    p = planner(melee.Character.FOX, 8, action=21)
+    p.dash(0.0, 0.0, 0, 1, speed=2.2)
+    assert ground(p, "dash")[0] == {(0.0, 1)} and ground(p, "dash")[1] == {(2.2, 1)}       # already on the way
+
+
+def test_a_run_has_to_be_stopped():
+    def planned(action, **more):
+        p = planner(melee.Character.FOX, 7, action=action, **more)
+        p.plan()
+        return p
+    run = planned(21, speed_ground_x_self=2.2)
+    assert min(ground(run, "stand")) == 2 and {f for spots in ground(run, "stand").values() for _, f in spots} == {1}
+    assert {f for spots in ground(run, "dash").values() for _, f in spots} == {1}          # no dashing back
+    assert min(ground(run, "shield")) == 1                                                 # jump-cancelled
+    dash = planned(20, speed_ground_x_self=1.9, action_frame=5)
+    assert {f for _, f in ground(dash, "stand")[1]} == {-1} and any(f == -1 for s in ground(dash, "dash").values() for _, f in s)
+    standing = planned(14)
+    assert ground(standing, "stand")[0] == {(0.0, 1)} and (0.0, -1) in ground(standing, "fsmash")[0]
+    held = reach.compute(player(melee.Character.FOX, 21, speed_ground_x_self=2.2), 6, enabled=frozenset()) <= 6
+    assert held.any()                                                                      # dash attack, with every option off
+
+
+def test_walking_builds_up_speed():
+    p = planner(melee.Character.PEACH, 8)
+    p.snap = 0.01
+    p.walk(0)
+    ahead = [max(x for x, _ in ground(p, "stand")[t]) for t in range(1, 6)]
+    assert np.diff(ahead).round(2).tolist() == pytest.approx([0.4, 0.48, 0.54, 0.6], abs=0.02)     # as in replays
+
+
+def test_a_wavedash_slides_first():
+    def farthest(speed):
+        p = planner(melee.Character.FOX, 15)
+        p.wavedash(0.0, 0.0, 0, 1, speed=speed)
+        stand = ground(p, "stand")
+        assert min(stand) == 13
+        return max(x for x, _ in stand[13])
+    assert farthest(0.0) == pytest.approx(20.9, abs=0.3) and farthest(2.2) == pytest.approx(farthest(0.0) + 5.64, abs=0.1)
+
+
+def test_ledge_jumps_take_as_long_as_the_characters_do():
+    times = {c: planner(c).ledge_jump_time() for c in (melee.Character.SHEIK, melee.Character.MARIO, melee.Character.PEACH)}
+    assert list(times.values()) == [14, 15, 10] and planner(melee.Character.SHEIK, percent=120).ledge_jump_time() == 19
+
+
+def test_double_jumps_that_are_animations():
+    """Peach dips first, and an attack ends the rise: heights and speeds from replays."""
+    peach = melee.Character.PEACH
+    p = planner(peach, 15)
+    curve = reach.moves.JUMP_ANIMATION[peach]
+    path, _ = p.fly(0, 0, 0, 1.0, 0, 0, None, jump_at=1, curve=curve)
+    assert path[7, 1] == pytest.approx(-3.1, abs=0.1) and path[15, 1] == pytest.approx(3.3, abs=0.6)
+    path, _ = p.fly(0, 0, 0, 1.0, 0, 0, None, jump_at=1, curve=curve, broken=12)
+    assert np.diff(path[:, 1])[11:14].round(2).tolist() == [0.84, 0.76, 0.68]                # then only gravity
+    path, _ = p.fly(0, 0, 0, 0.5, 0, 0, None, jump_at=-10, curve=curve)
+    assert np.diff(path[:, 1])[:2].round(2).tolist() == [curve[11], curve[12]]               # eleven frames in
+
+
+def test_peach_does_not_shoot_up():
+    def top(char, **more):
+        on = frozenset(("doublejump",))
+        grid = reach.compute(player(char, 29, False, y=60, **more), 7, enabled=on) <= 7
+        return np.flatnonzero(grid.any(1)).max() * reach.CELL
+    peach = melee.Character.PEACH
+    assert top(peach, jumps_left=1) <= top(peach, jumps_left=0) + 1
+    assert top(melee.Character.FOX, jumps_left=1) > top(melee.Character.FOX, jumps_left=0) + 10
+
+
+def test_during_a_double_jump_that_is_an_animation():
+    peach = melee.Character.PEACH
+    def shape(frames):
+        p = memory.Fighter(character=peach, action=melee.Action(27), action_frame=frames, facing=True, on_ground=False,
+                           position=melee.gamestate.Position(0.0, 60.0), jumps_left=0, speed_y_self=1.0)
+        p.jump_frames = frames
+        return np.flatnonzero((reach.compute(p, 15, enabled=frozenset()) <= 15).any(1)).max() * reach.CELL
+    assert shape(12) > shape(1) + 3
+    game = fake(fighters=((1, peach, 0.0), (2, melee.Character.FOX, 20.0)), action=27)
+    assert game.player(1).jump_frames >= 1 and game.player(2).jump_frames is None

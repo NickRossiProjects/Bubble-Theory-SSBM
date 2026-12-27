@@ -4,6 +4,7 @@ A 2D approximation: build movement paths (walk, dash, wavedash, jumps, ledge...)
 each point on a path where an attack could start, paint that attack's recorded hitboxes.
 """
 import copy
+import math
 from functools import lru_cache
 
 import cv2
@@ -36,13 +37,20 @@ CATCH_FRAMES = 7
 LEDGE_GETUPS = range(254, 260)    # get up, attack and roll; even numbers are the 100%+ versions
 LEDGE_JUMPS = (260, 262)          # the climb before a ledge jump leaves the ledge
 # Frames before a ledge jump is airborne: (under 100%, 100% and over). Others are estimates.
-LEDGE_JUMP_TIME = {C.FOX: (14, 19), C.FALCO: (14, 18), C.MARTH: (11, 18), C.CPTFALCON: (11, 18)}
+LEDGE_JUMP_TIME = {C.FOX: (14, 19), C.FALCO: (14, 19), C.SHEIK: (14, 19), C.ZELDA: (14, 19), C.NESS: (14, 19),
+                   C.CPTFALCON: (11, 18), C.GANONDORF: (11, 18), C.MARTH: (11, 18), C.ROY: (11, 18), C.DK: (11, 22),
+                   C.MARIO: (15, 19), C.DOC: (15, 19), C.LUIGI: (15, 19), C.LINK: (15, 19), C.YLINK: (15, 19),
+                   C.PEACH: (10, 19), C.JIGGLYPUFF: (14, 17), C.PIKACHU: (15, 26), C.PICHU: (15, 26),
+                   C.YOSHI: (13, 19), C.POPO: (14, 19), C.NANA: (14, 19)}
 DEAD = range(0, 11)
 HELD = frozenset(range(223, 233)) | frozenset(range(239, 244))     # grabbed or being thrown
 SHINE = range(360, 370)
 LANDING_SPECIAL_LAG = 10        # after an air dodge
 AIRDODGE_X = 2.96               # horizontal speed of a long wavedash
-WALK_ACCEL = 0.15               # how quickly walking builds up, per frame
+DASH_ATTACK_FROM = 4              # frames of a dash from standing before a dash attack can come out; until then
+SMASH_UNTIL = 3                   # a forward smash can
+RUN_FROM = 11                     # frames of dashing until it is a run, which can be stopped
+STOPPING = 2                      # frames to stop a run: braking, then crouching
 SAMPLE = 4                      # how often (frames) to try a double jump, fast fall, etc.
 
 
@@ -291,6 +299,7 @@ class Planner:
         self.face = 1 if player.facing else -1
         # Long windows are sampled more coarsely to keep up with the game.
         self.sample = max(SAMPLE, window // 5)
+        self.step = max(window // 5, 1)    # and the end of a double jump that is an animation
         self.snap = max(1.5, window / 12)          # start positions this close are merged
         self.ground = {}                   # kind -> {(x, y, face): earliest start}
         self.paths = []                    # positions on every frame of each way through the air
@@ -303,32 +312,50 @@ class Planner:
         """The speed of a midair jump on its first frame, with this many left. Jigglypuff's and Kirby's get weaker."""
         s = self.s
         if not s.air_jumps:
-            return s.full_vy * s.dj_mult
+            return s.full_vy * s.dj_mult - s.gravity
         used = min(max(s.max_jumps - 1 - jumps, 0), len(s.air_jumps) - 1)
         return s.air_jumps[used] - s.gravity
 
-    def fly(self, x, y, vx, vy, t0, drift, floor, fast_at=None, jump_at=None, floating=False, jump_speed=0.0):
-        """Positions from frame t0 to the end of the window, and the landing frame."""
-        s, W = self.s, self.window
-        path = np.full((W + 1, 2), (x, y), float)
-        landed = None
-        for t in range(t0 + 1, W + 1):
-            vx = max(-s.air_speed, min(s.air_speed, vx + drift * s.air_accel))
+    def fly(self, x, y, vx, vy, t0, drift, floor, fast_at=None, jump_at=None, floating=False, jump_speed=0.0,
+            leaving=False, curve=(), broken=None):
+        """Positions from frame t0 to the end of the window, and the landing frame.
+
+        leaving: a jump off the ground, whose first frame has the full speed of the jump.
+        curve: speeds up on each frame from jump_at on, for a jump that is an animation. broken: the frame after which an
+        attack ends it.
+        """
+        s, W = self.s, self.window         # plain numbers in lists: this loop runs for every jump, on every frame
+        accel, cap, rub = s.air_accel, s.air_speed, s.air_friction
+        gravity, fall, fast_fall = s.gravity, -s.fall, -s.fast_fall
+        path, landed, start = [(x, y)] * (min(t0, W) + 1), None, t0 + 1
+        if leaving and start <= W:
+            x, y, start = x + vx, y + vy, start + 1
+            path.append((x, y))
+        for t in range(start, W + 1):
+            if jump_at == t:
+                vx = drift * s.jump_x_air
+            if drift and vx * drift < cap:
+                vx = drift * min(vx * drift + accel, cap)
+            else:                          # faster than drifting could make it, as after a dash: it wears off slowly
+                least = cap if drift else 0.0
+                vx = max(vx - rub, least) if vx > 0 else min(vx + rub, -least)
             if floating:
                 vy = 0.0
+            elif curve and jump_at <= t < jump_at + len(curve) and (broken is None or t <= broken):
+                vy = curve[t - jump_at]
             elif jump_at == t:
                 vy = jump_speed
             elif fast_at is not None and t >= fast_at and vy <= 0:
-                vy = -s.fast_fall
+                vy = fast_fall
             else:
-                vy = max(vy - s.gravity, -(s.fast_fall if vy < -s.fall else s.fall))
+                vy = max(vy - gravity, fast_fall if vy < fall else fall)
             x, y = x + vx, y + vy
             if floor is not None and y <= floor and vy <= 0:
-                path[t:] = (x, floor)
+                path += [(x, floor)] * (W + 1 - t)
                 landed = t
                 break
-            path[t] = (x, y)
-        return path, landed
+            path.append((x, y))
+        return np.array(path, float), landed
 
     # -- edges ---------------------------------------------------------------
 
@@ -345,16 +372,20 @@ class Planner:
         if t >= self.window or key in self.drops:
             return
         self.drops.add(key)
+        v = max(-self.s.air_speed, min(self.s.air_speed, v))       # unlike a jump, a fall keeps no more than this
         for drift in (-1, 0, 1):
             self.airborne(x, y, v, 0.0, t, self.below(), self.s.max_jumps - 1, face, drift)
+
+    def rubbed(self, v):
+        """A speed on the ground after another frame of friction."""
+        return math.copysign(max(abs(v) - self.s.friction * (2 if abs(v) > self.s.walk else 1), 0.0), v)
 
     def slide(self, x, v, start, end):
         """A slide with friction. (frame, x, speed) where it leaves the surface, or None."""
         if self.edges is None:
             return None
         for t in range(start + 1, min(end, self.window) + 1):
-            friction = self.s.friction * (2 if abs(v) > self.s.walk else 1)
-            v = float(np.sign(v)) * max(abs(v) - friction, 0)
+            v = self.rubbed(v)
             if v == 0:
                 return None
             x += v
@@ -420,27 +451,37 @@ class Planner:
             lag = max(int(lag / 2), 1) if own[1] else lag            # assumes an L-cancel
         return max(int(lag) - 1, 0)                                  # touching down is the first of them
 
-    def airborne(self, x, y, vx, vy, t0, floor, jumps, face, drift, act_from=None, move=None, jump_wait=1):
+    def airborne(self, x, y, vx, vy, t0, floor, jumps, face, drift, act_from=None, move=None, jump_wait=1, leaving=False,
+                 risen=0):
         """Everything from an airborne state: aerials, double jump, fast fall, landing.
 
         jump_wait: the first frame a midair jump can come out, if it is later than anything else.
+        risen: frames already spent in a double jump that is an animation.
         """
         act_from = t0 if act_from is None else act_from
         W = self.window
-        variants = [{}]
-        if "doublejump" in self.on and jumps > 0:
+        curve = moves.JUMP_ANIMATION.get(self.p.character, ())
+        variants = self.rising(1 - risen, act_from, curve) if risen else [{}]
+        if curve and "doublejump" in self.on and jumps > 0:
+            for t in range(act_from + 1, W, self.sample):
+                variants += self.rising(t, t, curve)
+        elif "doublejump" in self.on and jumps > 0:
             speed = self.midair_jump(jumps)
             variants += [{"jump_at": t, "jump_speed": speed} for t in range(max(act_from + 1, jump_wait), W, self.sample)]
-        if "fastfall" in self.on:
+        if "fastfall" in self.on and not risen:
             variants += [{"fast_at": t} for t in range(t0 + 1, W, self.sample)]
         for extra in variants:
-            path, landed = self.fly(x, y, vx, vy, t0, drift, floor, **extra)
+            path, landed = self.fly(x, y, vx, vy, t0, drift, floor, leaving=leaving, **extra)
             ground, own = floor, self.edges is not None and floor == 0.0
             if own and landed is not None and self.off_edge(path[landed][0]):
                 ground, own = self.below(), False          # past the edge: keep falling
-                path, landed = self.fly(x, y, vx, vy, t0, drift, ground, **extra)
-            first = max(act_from, extra.get("jump_at", act_from))
-            self.add_air("air", path, range(first, landed or W), face, ground)
+                path, landed = self.fly(x, y, vx, vy, t0, drift, ground, leaving=leaving, **extra)
+            first, broken = max(act_from, extra.get("jump_at", act_from)), extra.get("broken")
+            if broken is not None:                             # only for the attacks that end the jump there
+                self.add_air("air", path, range(max(first, broken), min(broken + self.step, landed or W)), face, ground)
+                continue
+            if not extra.get("curve"):
+                self.add_air("air", path, range(first, landed or W), face, ground)
             left = None
             if landed is not None:                                 # a double jump ends the aerial
                 lag = self.landing(move if extra.get("jump_at", W) >= landed else None, landed)
@@ -456,29 +497,54 @@ class Planner:
             path, _ = self.fly(x, y, vx, 0.0, t0, drift, None, floating=True)
             self.add_air("float", path, range(act_from, W), face, None)
 
+    def rising(self, start, act_from, curve):
+        """Ways through a double jump that is an animation: all of it, and ended by an attack at different points."""
+        whole = {"jump_at": start, "curve": curve}
+        out = [whole]
+        for t in range(max(start, act_from), self.window, self.step):
+            out.append({**whole, "broken": t})
+            if "fastfall" in self.on and t >= start and t - start < len(curve) and curve[t - start] <= 0:
+                out.append({**whole, "broken": t, "fast_at": t + 1})
+        return out
+
     def hops(self):
         """Upward speed of each kind of ground jump that is switched on."""
         return [vy for option, vy in (("shorthop", self.s.hop_vy), ("fullhop", self.s.full_vy))
                 if option in self.on]
 
-    def jumps_from_ground(self, x, y, vx, t0, floor, face):
-        """Jumpsquat starting at frame t0, then a short or full hop."""
-        leave = t0 + self.s.squat
+    def jumps_from_ground(self, x, y, vx, t0, floor, face, squat=None):
+        """Jumpsquat starting at frame t0, sliding along, then a short or full hop. squat: what is left of it."""
+        s = self.s
+        leave = t0 + (s.squat if squat is None else squat)
+        if leave >= self.window:
+            return
+        if squat is None:
+            vx = max(-s.run, min(s.run, vx))
+        for t in range(t0 + 1, leave + 1):
+            vx = self.rubbed(vx)
+            x += vx
+            if self.off_edge(x):
+                self.fall_off(x, y, vx, t, face)
+                return
         for drift in (-1, 0, 1):
+            speed = max(-s.jump_x_max, min(s.jump_x_max, vx * s.jump_carry + drift * s.jump_x))
             for vy in self.hops():
-                if leave >= self.window:
-                    return
-                self.airborne(x, y, vx, vy + self.s.gravity, leave, floor,
-                              self.s.max_jumps - 1, face, drift)
+                self.airborne(x, y, speed, vy, leave, floor, s.max_jumps - 1, face, drift, leaving=True)
 
-    def wavedash(self, x, y, t0, face, directions=(-1, -0.5, 0.5, 1)):
-        leave = t0 + self.s.squat + 1
-        free = leave + (LANDING_SPECIAL_LAG if "landinglag" in self.on else 0)
+    def wavedash(self, x, y, t0, face, directions=(-1, -0.5, 0.5, 1), speed=0.0):
+        """speed: what they have on the ground before it, for the slide during jumpsquat."""
+        land = t0 + self.s.squat
+        free = land + (LANDING_SPECIAL_LAG if "landinglag" in self.on else 1)
+        speed = max(-self.s.run, min(self.s.run, speed))
+        for _ in range(self.s.squat if speed else 0):
+            speed = self.rubbed(speed)
+            x += speed
+        if self.off_edge(x):
+            return
         for direction in directions:
             pos, v = x, AIRDODGE_X * direction
-            for t in range(leave, self.window):
-                friction = self.s.friction * (2 if abs(v) > self.s.walk else 1)
-                v = np.sign(v) * max(abs(v) - friction, 0)
+            for t in range(land + 1, self.window):
+                v = self.rubbed(v)
                 pos += v
                 if self.off_edge(pos):
                     self.fall_off(pos, y, v, t, face)
@@ -487,54 +553,101 @@ class Planner:
                     for turn, f in ((0, face), (1, -face)):
                         self.add_ground("stand", t + turn, pos, y, f)
 
-    def dash(self, x, y, t0, direction, floor=None):
+    def dash(self, x, y, t0, direction, floor=None, speed=None):
+        """speed: what they already have that way if they are dashing or running, or None if it is a new dash."""
+        s = self.s
         turn = 0 if direction == self.face else 1
-        pos, v = x, self.s.dash
-        for t in range(t0 + turn, self.window):
+        new = speed is None
+        first = t0 + turn                      # a new dash does not move on its first frame, or do anything yet
+        pos, v = x, s.dash if new else max(min(s.dash, s.run), speed)
+        for t in range(first + new, self.window):
+            done = t - first                   # frames of the dash so far
+            if done > 1 or not new:
+                if t > first:
+                    v = min(s.run, v + s.dash_accel) if v < s.run else max(s.run, v - s.friction)
+                    pos += v * direction
             if self.off_edge(pos):
                 self.fall_off(pos, y, v * direction, t, direction)
                 break
             self.add_ground("dash", t, pos, y, direction)
+            age = done if new else done + self.p.action_frame + (99 if self.p.action == A.RUNNING else 0)
+            if not new or turn or done >= DASH_ATTACK_FROM:
+                self.add_ground("dashattack", t, pos, y, direction)
+            if age <= SMASH_UNTIL and not turn:
+                self.add_ground("fsmash", t, pos, y, direction)
+            if age > RUN_FROM and (t - t0) % self.sample == 0 and t > t0:
+                self.stop(t, pos, v * direction, y, direction, STOPPING)
+            self.add_ground("shield", t + 1, pos + self.rubbed(v) * direction, y, direction)       # out of jumpsquat
             if (t - t0) % self.sample == 2:
-                self.jumps_from_ground(pos, y, v * direction * 0.8, t,
+                self.jumps_from_ground(pos, y, v * direction, t,
                                        y - self.p.position.y if floor is None else floor,
                                        direction)
-            v = min(self.s.run, v + 0.1) if v < self.s.run else self.s.run
-            pos += v * direction
+
+    def walk(self, t0):
+        """Standing still, or walking either way."""
+        s = self.s
+        for drift in (-1, 0, 1):
+            x, v = 0.0, self.p.speed_ground_x_self
+            for t in range(self.window):
+                if self.off_edge(x):
+                    self.fall_off(x, 0.0, v, t, self.face)
+                    break
+                if t >= t0:
+                    for turn, f in ((0, self.face), (1, -self.face)):
+                        self.add_ground("stand", t + turn, x, 0, f)
+                    self.add_ground("fsmash", t, x, 0, -self.face)
+                if drift and v * drift < s.walk:                 # the game's own rule: slower the closer to full speed
+                    ahead = v * drift
+                    v = drift * min(ahead + s.walk_start * ((1 - ahead / s.walk) / 2 if ahead > 0 else 1), s.walk)
+                else:
+                    v = self.rubbed(v)
+                x += v
+
+    def stop(self, t0, x, v, y, face, wait):
+        """What needs standing still, `wait` frames after starting to slow down on frame t0."""
+        for t in range(t0 + 1, self.window):
+            v = self.rubbed(v)
+            x += v
+            if self.off_edge(x):
+                self.fall_off(x, y, v, t, face)
+                break
+            if t >= t0 + wait:
+                self.add_ground("stand", t, x, y, face)
+                self.add_ground("fsmash", t, x, y, -face)
 
     def on_ground(self, t0, shielding):
         p, s = self.p, self.s
         floor = 0.0
+        speed = p.speed_ground_x_self
+        going, running = p.action in (A.DASHING, A.RUNNING), p.action == A.RUNNING
         if shielding:
             self.add_ground("shield", t0, 0, 0, self.face)
             release = t0 + 15
             for turn, f in ((0, self.face), (1, -self.face)):
                 self.add_ground("stand", release + turn, 0, 0, f)
         else:
-            for drift in (-1, 0, 1):
-                x, v = 0.0, p.speed_ground_x_self
-                for t in range(self.window):
-                    if self.off_edge(x):
-                        self.fall_off(x, 0.0, v, t, self.face)
-                        break
-                    if t >= t0:
-                        for turn, f in ((0, self.face), (1, -self.face)):
-                            self.add_ground("stand", t + turn, x, 0, f)
-                    v = (max(-s.walk, min(s.walk, v + drift * WALK_ACCEL)) if drift
-                         else np.sign(v) * max(abs(v) - s.friction, 0))
-                    x += v
-            if p.action in (A.DASHING, A.RUNNING):
-                self.add_ground("dash", t0, 0, 0, self.face)
-            if "dash" in self.on:
-                for direction in (-1, 1):
-                    self.dash(0.0, 0.0, t0, direction,
-                              floor=None if self.edges is None else 0.0)
-        self.jumps_from_ground(0.0, 0.0, p.speed_ground_x_self, t0, floor, self.face)
+            if going:
+                self.stop(t0, 0.0, speed, 0.0, self.face, STOPPING + (0 if running else max(RUN_FROM - p.action_frame, 0)))
+                if not running:                                   # turned around, and then let go of the stick
+                    self.stop(t0, 0.0, speed, 0.0, -self.face, 1)
+            else:
+                self.walk(t0)
+            if going and "dash" not in self.on:                   # only what comes out right now
+                for kind in ("dash", "dashattack"):
+                    self.add_ground(kind, t0, 0.0, 0.0, self.face)
+            elif "dash" in self.on:
+                for direction in (self.face, -self.face):
+                    ahead = direction == self.face
+                    if running and not ahead:                     # a run has to be stopped before turning back
+                        continue
+                    self.dash(0.0, 0.0, t0, direction, None if self.edges is None else 0.0,
+                              max(speed * direction, 0.0) if going and ahead else None)
+        self.jumps_from_ground(0.0, 0.0, speed, t0, floor, self.face)
         if "wavedash" in self.on:
-            self.wavedash(0.0, 0.0, t0, self.face)
+            self.wavedash(0.0, 0.0, t0, self.face, speed=speed)
         if "platformdrop" in self.on and p.position.y > 1:
             for drift in (-1, 0, 1):
-                self.airborne(0.0, -1.0, p.speed_ground_x_self, -0.5, t0 + 1, -p.position.y,
+                self.airborne(0.0, -1.0, speed, -0.5, t0 + 1, -p.position.y,
                               s.max_jumps - 1, self.face, drift, act_from=t0 + 2)
 
     def after_ledge(self, t, x, y):
@@ -562,8 +675,13 @@ class Planner:
         """Let go, double jump, air dodge onto the stage."""
         s, f = self.s, self.face
         top = max(-self.p.position.y, 0.0)
+        curve = moves.JUMP_ANIMATION.get(self.p.character)
         height, vy, frames = -1.0, self.midair_jump(s.max_jumps - 1), 0
-        while height < top:
+        while curve and height < top:
+            if frames == len(curve):
+                return
+            height, frames = height + curve[frames], frames + 1
+        while not curve and height < top:
             if vy <= 0:
                 return                     # the double jump alone does not clear the ledge
             height, vy, frames = height + vy, vy - s.gravity, frames + 1
@@ -591,7 +709,7 @@ class Planner:
             self.ledgedash(t0)
 
     def ledge_jump_time(self):
-        return LEDGE_JUMP_TIME.get(self.p.character, (12, 18))[self.p.percent >= 100]
+        return LEDGE_JUMP_TIME.get(self.p.character, (14, 19))[self.p.percent >= 100]
 
     def finish_getup(self):
         """Already getting up: what follows from where the animation ends."""
@@ -762,10 +880,7 @@ class Planner:
                 self.on_ledge(wait)
         elif action == A.KNEE_BEND.value:
             left = max(self.s.squat - p.action_frame, 0)
-            for drift in (-1, 0, 1):
-                for vy in self.hops():
-                    self.airborne(0, 0, p.speed_ground_x_self, vy + self.s.gravity, left, 0.0,
-                                  self.s.max_jumps - 1, self.face, drift)
+            self.jumps_from_ground(0.0, 0.0, p.speed_ground_x_self, 0, 0.0, self.face, squat=left)
         elif p.on_ground:
             if "landinglag" in on and (action in (42, 43) or 70 <= action <= 74):
                 left = self.slide(0.0, p.speed_ground_x_self, 0, wait)
@@ -783,9 +898,12 @@ class Planner:
             if jumping:
                 again = getattr(p, "jump_wait", None)
                 again = max(moves.JUMP_AGAIN - p.action_frame, 1) if again is None else again
+            risen = 0
+            if p.character in moves.JUMP_ANIMATION and action in moves.DOUBLE_JUMPING:
+                risen = getattr(p, "jump_frames", None) or max(p.action_frame, 1)
             for drift in (-1, 0, 1):
                 self.airborne(0, 0, p.speed_air_x_self, vy, 0, floor, p.jumps_left, self.face,
-                              drift, act_from=wait, move=(action, p.action_frame), jump_wait=again)
+                              drift, act_from=wait, move=(action, p.action_frame), jump_wait=again, risen=risen)
         return wait
 
     # -- painting ------------------------------------------------------------
@@ -842,7 +960,11 @@ class Planner:
         ground = moves.GROUND + moves.EXTRA_GROUND.get(char, [])
         kinds = {
             "stand": ground + specials.get("ground", []),
-            "dash": moves.DASH + moves.EXTRA_DASH.get(char, []) + specials.get("ground", []),
+            # Straight out of a dash or run. Everything else needs a stop, or a jump that is cancelled ("shield").
+            "dash": [[214]] + [c for c in specials.get("ground", []) if moves.move_key(char, c) in ("sideb", None)],
+            "dashattack": [[50]] + moves.EXTRA_DASH.get(char, []),
+            # Has starts of its own: early in a dash, and turned around on the spot.
+            "fsmash": [c for c in ground if moves.move_key(char, c) == "fsmash"],
             "shield": moves.OUT_OF_SHIELD + specials.get("up", []),
         }
         for kind, table in self.ground.items():
