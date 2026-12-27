@@ -71,6 +71,9 @@ _JUMPS = {
 }
 _STEPS = {C.FOX: (.3, .12), C.FALCO: (.3, .12), C.MARTH: (.15, .06), C.SHEIK: (.3, .1), C.JIGGLYPUFF: (.26, .1),
           C.CPTFALCON: (.25, .16), C.PEACH: (.3, .12), C.LUIGI: (.2, .08), C.DOC: (.2, .08)}       # walk_start, dash_accel
+for _char, _values in {C.FOX: (1.1, 4.0), C.FALCO: (1.0, 3.9), C.MARTH: (1.0, 2.4), C.SHEIK: (1.0, 2.8),
+                       C.CPTFALCON: (1.0, 3.3)}.items():                                         # off the ledge
+    FALLBACK[_char].ledge_vx, FALLBACK[_char].ledge_vy = _values
 for _char, _values in _STEPS.items():
     FALLBACK[_char].walk_start, FALLBACK[_char].dash_accel = _values
 for _char, _values in _JUMPS.items():

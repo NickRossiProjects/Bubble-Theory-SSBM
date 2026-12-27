@@ -43,6 +43,11 @@ JUMP_ANIMATION = {
         1.36, 1.29, 1.23, 1.16, 1.09, 1.02, 0.96, 0.89, 0.83, 0.76, 0.69, 0.63, 0.56, 0.49, 0.43, 0.36),
 }
 DOUBLE_JUMPING = (27, 28)
+# Jigglypuff's Pound in the air: how far it carries on each frame from the 12th on, across and up, measured in replays.
+POUND = 364
+POUND_FROM = 12
+POUND_ACROSS = tuple(round(1.9 * .922 ** k, 3) for k in range(22))
+POUND_UP = tuple(round(.69 * .924 ** k, 3) for k in range(22))
 # Jigglypuff's Rest is one of four states (facing x ground/air); only one was recorded.
 REST_ALIASES = {369: 371, 370: 371, 372: 371}
 

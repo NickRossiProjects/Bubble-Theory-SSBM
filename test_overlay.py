@@ -1632,7 +1632,7 @@ def test_someone_dashing_reaches_further_ahead():
 def ground(p, kind):
     """{frame: the places it can start from}"""
     out = {}
-    for t, x, _, face in p.ground.get(kind, {}).values():
+    for t, x, _, face, _ in p.ground.get(kind, {}).values():
         out.setdefault(t, set()).add((round(x, 2), face))
     return out
 
@@ -1724,3 +1724,48 @@ def test_during_a_double_jump_that_is_an_animation():
     assert shape(12) > shape(1) + 3
     game = fake(fighters=((1, peach, 0.0), (2, melee.Character.FOX, 20.0)), action=27)
     assert game.player(1).jump_frames >= 1 and game.player(2).jump_frames is None
+
+
+def test_an_aerial_in_progress_drifts_and_falls_fast():
+    """The spot of a real hit: Fox in the middle of a neutral air, falling fast, drifting ahead."""
+    p = player(melee.Character.FOX, 65, False, y=40, action_frame=8)
+    still, both = (reach.compute(p, 7, enabled=frozenset(on)) <= 7 for on in ((), ("fastfall",)))
+    assert (both | still == both).all()
+    lowest = lambda g: np.flatnonzero(g.any(1)).min() * reach.CELL
+    assert lowest(both) < lowest(still) - 8
+
+
+def test_attacks_slide_with_the_speed_they_started_with():
+    fox = melee.Character.FOX
+    ahead = lambda **more: np.flatnonzero((reach.compute(player(fox, 63, action_frame=1, **more), 7) <= 7).any(0)).max() * reach.CELL
+    assert ahead(speed_ground_x_self=1.5) == pytest.approx(ahead() + 8.26, abs=0.5)           # an up smash out of a dash
+    smash = lambda speed: ahead(speed_ground_x_self=speed)
+    assert smash(1.0) < smash(1.5)
+    table = reach.glide(0.08, 1.6)
+    assert table[reach.GLIDE_TOP + 4, 3] == pytest.approx(1.84 + 1.68 + 1.52) and table[reach.GLIDE_TOP, 9] == 0
+    assert table[reach.GLIDE_TOP - 4, 3] == -table[reach.GLIDE_TOP + 4, 3]
+
+
+def test_specials_and_float_aerials_in_progress_keep_moving():
+    def ahead(char, action, frame, speed):
+        g = reach.compute(player(char, action, False, y=60, action_frame=frame, speed_air_x_self=speed), 8, enabled=frozenset()) <= 8
+        return np.flatnonzero(g.any(0)).max() * reach.CELL
+    peach = melee.Character.PEACH
+    assert ahead(peach, 345, 9, 1.0) > ahead(peach, 345, 9, 0.0) + 5
+    x = reach.move_arrays(PUFF, 364)[1]
+    assert x[10] == 0 and x[-1] > 15                                                          # Pound's push
+
+
+def test_ledgedashes_take_as_long_as_the_quickest_real_ones():
+    for char, y, frames in ((melee.Character.FOX, -14.4, 17), (melee.Character.FALCO, -16.5, 19),
+                            (melee.Character.SHEIK, -19.88, 19), (melee.Character.LUIGI, -13.4, 21)):
+        p = planner(char, 30, action=253, on_ground=False, y=y)
+        p.ledgedash(0)
+        stand = ground(p, "stand")
+        assert min(stand) == frames and 12 < max(x for x, _ in stand[frames]) < 25, char
+
+
+def test_ledge_jumps_start_where_the_climb_ends():
+    p = planner(melee.Character.FOX, 10, action=253, on_ground=False, y=-14.4)
+    p.ledge_jump(0)
+    assert p.paths[0][1:5, 1].tolist() == pytest.approx([17.4, 21.17, 24.71, 28.02], abs=0.1)         # 17.0 to 27.6 in replays

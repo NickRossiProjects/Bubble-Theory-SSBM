@@ -2,6 +2,9 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.89** Checked against 13,000 hits in replays. An aerial in progress can still drift and fall fast, grabs and attacks
+  on the ground slide with the speed they started with, and Peach's float aerials and specials in the air keep moving.
+  Ledgedashes take as long and get as far as the quickest real ones, and ledge jumps start at the right height.
 - **v33.88** Movement on the ground and jumps out of it go by the game's own rules, checked against replays. Jumps out of a
   dash or run carry their speed, so the heatmap reaches further ahead of anyone moving fast. A new dash takes a frame to
   start moving, tilts and jabs wait until a run has been stopped, and walking builds up speed as it should. Wavedashes
