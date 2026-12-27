@@ -2,6 +2,8 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.90** Fox's Illusion no longer freezes the overlay. A rush such as that one does not carry its speed on once it is
+  over. Any error while working out a frame now costs that frame alone, and is written to error.log.
 - **v33.89** Checked against 13,000 hits in replays. An aerial in progress can still drift and fall fast, grabs and attacks
   on the ground slide with the speed they started with, and Peach's float aerials and specials in the air keep moving.
   Ledgedashes take as long and get as far as the quickest real ones, and ledge jumps start at the right height.

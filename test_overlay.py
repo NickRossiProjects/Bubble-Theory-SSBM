@@ -1769,3 +1769,45 @@ def test_ledge_jumps_start_where_the_climb_ends():
     p = planner(melee.Character.FOX, 10, action=253, on_ground=False, y=-14.4)
     p.ledge_jump(0)
     assert p.paths[0][1:5, 1].tolist() == pytest.approx([17.4, 21.17, 24.71, 28.02], abs=0.1)         # 17.0 to 27.6 in replays
+
+
+def test_a_rush_does_not_carry_on():
+    """Illusion goes 18.7 a frame, and a tenth of that the moment it is over. It used to be looked up past a table's end."""
+    fox = melee.Character.FOX
+    for action, frame, window in ((351, 3, 11), (348, 3, 11), (351, 1, 25), (29, 1, 11)):
+        for y in (0.0, 5.0, 18.5):
+            p = player(fox, action, False, y=y, action_frame=frame, speed_air_x_self=-18.7)
+            reach.compute(p, window, split_grabs=True)
+    p = planner(fox, 11, action=29, on_ground=False, y=40, speed_air_x_self=18.7)
+    p.plan()
+    assert max(path[-1, 0] for path in p.paths) < 25
+    assert reach.Planner.after(2.2) == 2.2 and reach.Planner.after(-18.7) == pytest.approx(-1.87)
+    out = reach.compute(player(fox, 14, speed_ground_x_self=30.0), 11)                 # whatever the speed
+    assert out.shape
+
+
+@pytest.mark.parametrize("background", [False, True])
+def test_one_bad_frame_does_not_stop_the_overlay(monkeypatch, tmp_path, background):
+    import waiting
+    monkeypatch.setattr(waiting, "LOG", tmp_path / "error.log")
+    good, broken = reach.compute, [True]
+
+    def compute(*a, **k):
+        if broken[0]:
+            raise IndexError("a bad frame")
+        return good(*a, **k)
+    monkeypatch.setattr(reach, "compute", compute)
+    game, count = fake(), [100]
+    game.frames = lambda: count[0]
+    source = overlay.Source(game, overlay.parse(["--delay", "0"]), background=background)
+
+    def go_on():
+        for _ in range(12):
+            count[0] += 1
+            out = source.next()
+            if source.job:
+                source.job[1].result()
+        return out
+    assert go_on() is None and "a bad frame" in waiting.LOG.read_text() and "heatmap" in waiting.LOG.read_text()
+    broken[0] = False
+    assert go_on() is not None                                                          # and it is back

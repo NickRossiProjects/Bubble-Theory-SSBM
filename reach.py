@@ -146,6 +146,7 @@ def chain_arrays(char, chain):
 
 
 GLIDE_TOP, GLIDE_FRAMES = 20, 60
+RUSH = 4.5                      # units per frame that only a move itself can give
 
 
 @lru_cache(maxsize=64)
@@ -422,6 +423,11 @@ class Planner:
                 return t, x, v
         return None
 
+    @staticmethod
+    def after(speed):
+        """The speed they go on with. Next to nothing is left of a rush such as Illusion once it is over."""
+        return speed if abs(speed) <= RUSH else speed * 0.1
+
     def add_ground(self, kind, t, x, y, face, v=0.0):
         """v: the speed they still have along the ground, which most attacks go on sliding with."""
         if t >= self.window:
@@ -638,7 +644,7 @@ class Planner:
         """Standing still, or walking either way."""
         s = self.s
         for drift in (-1, 0, 1):
-            x, v = 0.0, self.p.speed_ground_x_self
+            x, v = 0.0, self.after(self.p.speed_ground_x_self)
             for t in range(self.window):
                 if self.off_edge(x):
                     self.fall_off(x, 0.0, v, t, self.face)
@@ -669,7 +675,7 @@ class Planner:
     def on_ground(self, t0, shielding):
         p, s = self.p, self.s
         floor = 0.0
-        speed = p.speed_ground_x_self
+        speed = self.after(p.speed_ground_x_self)
         going, running = p.action in (A.DASHING, A.RUNNING), p.action == A.RUNNING
         if shielding:
             self.add_ground("shield", t0, 0, 0, self.face)
@@ -957,7 +963,7 @@ class Planner:
             if p.character in moves.JUMP_ANIMATION and action in moves.DOUBLE_JUMPING:
                 risen = getattr(p, "jump_frames", None) or max(p.action_frame, 1)
             for drift in (-1, 0, 1):
-                self.airborne(0, 0, p.speed_air_x_self, vy, 0, floor, p.jumps_left, self.face,
+                self.airborne(0, 0, self.after(p.speed_air_x_self), vy, 0, floor, p.jumps_left, self.face,
                               drift, act_from=wait, move=(action, p.action_frame), jump_wait=again, risen=risen)
         return wait
 
@@ -991,7 +997,7 @@ class Planner:
         if ok.any():
             if slides and speed and speed[0].any():
                 table = glide(round(float(self.s.friction), 4), round(float(self.s.walk), 4))
-                row = np.rint(speed[0] * 2).astype(int) + GLIDE_TOP
+                row = np.clip(np.rint(speed[0] * 2).astype(int), -GLIDE_TOP, GLIDE_TOP) + GLIDE_TOP
                 x0 = x0 + table[row, np.minimum(offset.astype(int), GLIDE_FRAMES)]
             canvas.add((x0 + face * forward)[ok], (y0 + up)[ok], np.broadcast_to(r, t.shape)[ok], t[ok])
 

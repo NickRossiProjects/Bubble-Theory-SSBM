@@ -489,6 +489,7 @@ class Source:
     def __init__(self, game, args, background=False):
         self.game, self.args = game, args
         self.history = collections.deque()      # (time read, snapshot)
+        self.failures = set()                   # what has gone wrong so far, to write each down once
         self.pool = concurrent.futures.ThreadPoolExecutor(1) if background else None
         self.checker = concurrent.futures.ThreadPoolExecutor(1) if background else None
         self.workers = concurrent.futures.ThreadPoolExecutor(min(4, os.cpu_count() or 1))
@@ -693,7 +694,21 @@ class Source:
             out[key] = verdict, combo.describe(verdict, frames, kind)
         return out
 
+    def failed(self, error, doing):
+        """Write down the first error of its kind and go on: one frame without a drawing beats an overlay that hangs."""
+        if doing not in self.failures:
+            self.failures.add(doing)
+            waiting.keep(error, f"Bubble Theory v{common.VERSION}, while {doing}")
+
     def render(self, players, launches, settings):
+        try:
+            return self.work_out(players, launches, settings)
+        except Exception as error:
+            self.failed(error, "working out the heatmap")
+            self.cache, self.overlap = {}, None                 # they may be half done
+            return []
+
+    def work_out(self, players, launches, settings):
         window, enabled, cell, contrast, alpha, show, width, purple, off, detail, *rest = settings
         display, region, shown, timed, hues = rest
         hues = dict(hues)
@@ -820,7 +835,12 @@ class Source:
             self.verdicts = self.judge(players, launches, self.settings())
         else:                                # on its own, so that it never holds up the heatmap
             if self.checking and self.checking.done():
-                self.verdicts, self.checking = self.checking.result(), None
+                done, self.checking = self.checking, None       # first, or an error would come back forever
+                try:
+                    self.verdicts = done.result()
+                except Exception as error:
+                    self.verdicts = {}
+                    self.failed(error, "checking a combo")
             if self.checking is None:
                 self.checking = self.checker.submit(self.judge, players, launches, self.settings())
         if self.pool is None:
@@ -871,6 +891,9 @@ def make_widget(source, args, pid=None):
             except RuntimeError:
                 self.game_closed = True
                 QtWidgets.QApplication.exit()          # quit() would close the settings window too
+            except Exception as error:
+                self.frame = None
+                source.failed(error, "reading the game")
             # The game is read more often than it moves on, and drawing the same picture again takes time
             # from working out the next one. A few times a second anyway, for what fades or moves by itself.
             now, view = time.monotonic(), (source.view, source.drawn, self.frame is None)
