@@ -255,7 +255,8 @@ def _outline(where, use, thick=0.0):
         for triangle in corners.reshape(-1, 3, 2):
             cv2.fillConvexPoly(picture, triangle, 255)
     if thick:
-        picture = cv2.dilate(picture, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * round(thick * scale) + 1,) * 2))
+        # By how far away it is, which takes the same time however thick.
+        picture = cv2.compare(cv2.distanceTransform(cv2.bitwise_not(picture), cv2.DIST_L2, 5), thick * scale, cv2.CMP_LE)
     out = []
     for line in cv2.findContours(picture, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)[0]:
         line = line[:, 0].astype(np.float32)

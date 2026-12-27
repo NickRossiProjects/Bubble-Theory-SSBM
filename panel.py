@@ -266,11 +266,21 @@ def fill(panel, scroll, args):
     content.findChild(QtWidgets.QComboBox, "colours").setToolTip(
         "Team Colors: in a teams match, everyone gets a color of their team. Other matches always use port colors")
 
-    choice("Contrast", "contrast", (("Normal", "normal"), ("High", "high"), ("Bands", "bands"),
+    choice("Contrast", "contrast", (("Normal", "normal"), ("High", "high"), ("Reaction Time", "bands"),
                                     ("Border-High", "border")), heat)
 
     content.findChild(QtWidgets.QComboBox, "contrast").setToolTip(
+        "Reaction Time: too soon to react to, only in time with a quick reaction, or time to react\n"
         "Border-High: like High, with a bright and black edge that stands out on any stage")
+    number("Quick Reaction (Frames)", "react_first", 1, 60, form=heat)       # the bubble's, for when that is not shown
+    number("Typical Reaction (Frames)", "react", 1, 60, form=heat)
+    reactions = [heat.itemAt(row, QtWidgets.QFormLayout.FieldRole).widget() for row in (heat.rowCount() - 2, heat.rowCount() - 1)]
+    for box in reactions:
+        box.setObjectName("heat_" + box.objectName())
+    too_short = QtWidgets.QLabel()
+    too_short.setObjectName("too_short")
+    too_short.setWordWrap(True)
+    heat.addRow(too_short)
 
     choice("Outline/Fill", "show", (("Fill", "fill"), ("Outline", "outline"), ("Both", "both")), heat)
     grabs = QtWidgets.QCheckBox("Grabs in Purple")
@@ -507,15 +517,26 @@ def fill(panel, scroll, args):
         second.parentWidget().setVisible(args.bubble != "payoff")      # two sets of the same colours would only mix
         for name in ("react", "react_first"):
             ring.setRowVisible(named(QtWidgets.QSpinBox, name), timed)
+        by_reaction = args.contrast == "bands"
+        for box in reactions:
+            heat.setRowVisible(box, by_reaction and not (bubbles and timed))
+            for one in (box, named(QtWidgets.QSpinBox, box.objectName()[5:])):       # the same setting in two places
+                one.blockSignals(True)
+                one.setValue(getattr(args, box.objectName()[5:]))
+                one.blockSignals(False)
+        quick, typical = sorted((args.react_first, args.react))
+        heat.setRowVisible(too_short, by_reaction and args.window <= typical)
+        too_short.setText(f"Within {args.window} frames, " + ("everything is too soon to react to" if args.window <= quick else
+                          "nothing leaves time for a typical reaction") + f". Set Frames Ahead above {typical} to see all three colors.")
         # Reaction time is the same for everyone, so whose data to use does not matter there.
         first.setRowVisible(named(QtWidgets.QComboBox, "player"), not timed)
         second.setRowVisible(named(QtWidgets.QComboBox, "player2"), not timed and args.second not in (0, args.me))
         fit_height()
 
-    for name in ("display", "bubble"):
+    for name in ("display", "bubble", "contrast"):
         content.findChild(QtWidgets.QComboBox, name).currentIndexChanged.connect(show_relevant)
     for name in ("combo", "trail"):
         content.findChild(QtWidgets.QCheckBox, name).toggled.connect(show_relevant)
-    for name in ("me", "second"):
+    for name in ("me", "second", "window", "react", "react_first", "heat_react", "heat_react_first"):
         content.findChild(QtWidgets.QSpinBox, name).valueChanged.connect(show_relevant)
     show_relevant()

@@ -90,7 +90,8 @@ def add_arguments(ap):
     ap.add_argument("--colours", choices=("team", "port"), default="team",
                     help="in teams matches: a colour of their team for everyone (default), or their port's")
     ap.add_argument("--contrast", choices=("normal", "high", "bands", "border"), default="normal",
-                    help="how strongly early and late frames differ; border: like high, with an edge that stands out on any stage")
+                    help="how strongly early and late frames differ; border: like high, with an edge that stands out on any stage; "
+                         "bands: what comes too soon to react to, what a quick reaction is in time for, and the rest")
     ap.add_argument("--show", choices=("fill", "outline", "both"), default="both",
                     help="the heatmap, only the edge of the threat range, or both")
     ap.add_argument("--outline-width", type=int, default=1, help="edge thickness, 1-12")
@@ -201,11 +202,13 @@ def _ramp(t, stops):
     return np.stack([np.interp(t, pos, [s[i] for s in stops]) for i in range(len(stops[0]))], 1)
 
 
-def colour_table(window, style, port=None, alpha=110):
-    """RGBA for each frame 1..window. port: a key of HUES, or None if only one character is on screen."""
+def colour_table(window, style, port=None, alpha=110, react=(bubble.QUICK, bubble.TYPICAL)):
+    """RGBA for each frame 1..window. port: a key of HUES, or None if only one character is on screen.
+
+    react: a quick and a typical reaction in frames, for the "bands" style: too soon to react to, only with a quick
+    reaction, and time to react.
+    """
     t = np.linspace(0, 1, window)
-    if style == "bands":
-        t = np.minimum((t * 4).astype(int), 3) / 3
     a = float(alpha)
     if port is None:
         if style == "normal":
@@ -222,12 +225,20 @@ def colour_table(window, style, port=None, alpha=110):
             stops = [(*EARLY[port], a * 1.5), (*base, a * 1.35), (*base, a * .8),
                      (*dark, a * .5)]
     lut = np.zeros((window + 2, 4), np.uint8)          # ends stay transparent
-    lut[1:window + 1] = np.clip(_ramp(t, stops), 0, 255).astype(np.uint8)
+    if style == "bands":
+        if port is None:                               # the colours of the Reaction Time bubble
+            stops = [(*c, a * s) for c, s in zip(bubble.COLOURS, (1.3, 1.0, .7))]
+        else:
+            stops = [(*base, a * 1.5), (*base, a * .85), (*dark, a * .55)]
+        ramp = np.array(stops)[np.searchsorted(sorted(react), np.arange(1, window + 1))]
+    else:
+        ramp = _ramp(t, stops)
+    lut[1:window + 1] = np.clip(ramp, 0, 255).astype(np.uint8)
     return lut
 
 
 def heat_rgba(grid, window, style, port=None, alpha=110, show="fill", width=3, grabs=None,
-              detail=1, crop_only=False, soft=False):
+              detail=1, crop_only=False, soft=False, react=(bubble.QUICK, bubble.TYPICAL)):
     """Grid (row 0 = bottom) to an RGBA image (row 0 = top).
 
     With `grabs` given, `grid` holds strikes only and the grab range is drawn in purple on top.
@@ -257,14 +268,8 @@ def heat_rgba(grid, window, style, port=None, alpha=110, show="fill", width=3, g
     img = np.zeros(grid.shape, np.uint32)
     edges = []                                             # (area, colour) of each outline
     if show != "outline":
-        table = np.ascontiguousarray(colour_table(window, style, port, alpha)).view(np.uint32).ravel()
+        table = np.ascontiguousarray(colour_table(window, style, port, alpha, react)).view(np.uint32).ravel()
         img = table.take(cv2.min(grid, window + 1))
-        if style == "bands":                               # dark line between bands
-            band = np.where(grid <= window, (np.maximum(grid, 1) - 1) * 4 // window, 4)
-            edge = np.zeros(band.shape, bool)
-            edge[1:] |= band[1:] != band[:-1]
-            edge[:, 1:] |= band[:, 1:] != band[:, :-1]
-            np.putmask(img, edge & (grid <= window), _packed((20, 20, 20), min(255, alpha * 2)))
         if grabs is not None:
             held = grabs <= window
             fade = 1.3 - 0.5 * (grabs[held] - 1.0) / max(window - 1, 1)     # early = stronger
@@ -315,13 +320,35 @@ def _finer(mask, k):
     return cv2.threshold(cv2.GaussianBlur(big, (blur, blur), 0), 127, 255, cv2.THRESH_BINARY)[1]
 
 
+def shrunk(area, width):
+    """The mask without what is within `width` pixels of its border."""
+    if width <= FEW:
+        return cv2.erode(area, _round(width), borderType=cv2.BORDER_CONSTANT, borderValue=0)
+    # Checking every neighbour takes four times as long at twice the width. Measuring how far the border is does not.
+    area = cv2.copyMakeBorder(area, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0)
+    away = cv2.distanceTransform(area, cv2.DIST_L2, 5)[1:-1, 1:-1]
+    return cv2.compare(away, width + .25, cv2.CMP_GT)
+
+
+def grown(area, width):
+    """The mask with `width` more pixels all around."""
+    if width <= FEW:
+        return cv2.dilate(area, _round(width), borderType=cv2.BORDER_CONSTANT, borderValue=0)
+    if not area.any():
+        return area
+    return cv2.compare(cv2.distanceTransform(cv2.bitwise_not(area), cv2.DIST_L2, 5), width + .25, cv2.CMP_LE)
+
+
+FEW = 12                               # pixels up to which looking at every neighbour is the quicker way
+
+
 def _round(width):
     return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * width + 1, 2 * width + 1))
 
 
 def _draw_edge(img, area, colour, alpha, width, soft=False):
     """A band just inside the border of an area."""
-    inner = cv2.erode(area, _round(width), borderType=cv2.BORDER_CONSTANT, borderValue=0)
+    inner = shrunk(area, width)
     _band(img, area, inner, colour, min(255, alpha * 2), soft)
 
 
@@ -351,6 +378,6 @@ def _covered(area):
 def _strong_edge(img, area, colour, alpha, width, soft=False):
     """A bright band inside the border and a black one outside, so that one of them shows up on any stage."""
     solid = min(255, alpha * 3)
-    outer = cv2.dilate(area, _round(width), borderType=cv2.BORDER_CONSTANT, borderValue=0)
+    outer = grown(area, width)
     _band(img, outer, area, (0, 0, 0), solid, soft)
     _draw_edge(img, area, tuple(round(c + (255 - c) * .45) for c in colour), solid, width, soft)

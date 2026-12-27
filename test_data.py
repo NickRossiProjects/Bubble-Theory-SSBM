@@ -111,13 +111,13 @@ def table(monkeypatch):
     monkeypatch.setattr(learn.hitdata, "ESTIMATED", {(C.LUIGI, 50)})
     reach.move_arrays.cache_clear()
     reach.chain_arrays.cache_clear()
-    reach.chain_hits.cache_clear()
+    reach.tilts.cache_clear()
     yield
     for c, v in saved.items():
         reach.FD.framedata[c] = v
     reach.move_arrays.cache_clear()
     reach.chain_arrays.cache_clear()
-    reach.chain_hits.cache_clear()
+    reach.tilts.cache_clear()
 
 
 @pytest.mark.parametrize("face", [True, False])
@@ -333,3 +333,58 @@ def test_specials_start_on_the_published_frame(char, where, key, first):
 
 def test_ness_cannot_hit_with_pk_thunder_two_out_of_nowhere():
     assert moves.SPECIALS[C.NESS]["air"] == [] and moves.move_key(C.NESS, (365,)) == "upb"
+
+
+def reaches(p, x, y, window):
+    """Whether the point is covered within the window."""
+    xs, ys = reach.axes(reach.CELL)
+    return reach.compute(p, window)[int(np.abs(ys - y).argmin()), int(np.abs(xs - x).argmin())] <= window
+
+
+def test_about_to_land_is_not_under_the_stage():
+    """Falling fast, they are a little below the floor on the last frame in the air."""
+    p = player(C.FOX, 67, ground=False, y=-2.2, speed_y_self=-3.4)
+    p.action_frame = 22
+    assert reaches(p, 3.0, 6.0, 7)                            # shine, on the fifth frame after touching down
+    p.off_stage = True
+    assert not reaches(p, 3.0, 6.0, 7)
+
+
+def test_the_next_jab_of_a_string():
+    p = player(C.LUIGI, 44)
+    p.action_frame = 5
+    fresh = player(C.LUIGI, 45)
+    fresh.action_frame = 0
+    first = lambda q: int(reach.compute(q, 7)[reach.compute(q, 7) <= 7].min())
+    assert first(p) <= first(fresh) + 1                        # at once, not after the first jab is over
+
+
+def test_fire_fox_covers_every_way_it_can_go():
+    p = player(C.FOX, 354, ground=False, y=60.0)
+    p.action_frame = 41
+    for angle in range(0, 360, 15):
+        a = np.radians(angle)
+        assert reaches(p, 20 * np.cos(a), 8 + 20 * np.sin(a), 7), angle
+    p.action_frame = 34                                        # it does not go within this window
+    assert not reaches(p, 20.0, 8.0, 7)
+    p = player(C.FOX, 353)
+    p.action_frame = 41
+    assert reaches(p, 20.0, 8.0, 7) and not reaches(p, 14.0, -14.0, 7)
+
+
+def test_dolphin_slash_can_be_tilted():
+    p = player(C.MARTH, 368, ground=False, y=30.0)
+    p.action_frame = 2
+    assert reaches(p, 22.0, 45.0, 7) and reaches(p, -22.0, 45.0, 7)
+    p.action_frame, p.speed_air_x_self, p.speed_y_self = 7, 0.0, 15.0            # already going straight up
+    straight = reach.compute(p, 3)
+    p.speed_air_x_self = 5.0
+    assert not np.array_equal(straight, reach.compute(p, 3))
+
+
+def test_a_special_drifts_while_it_winds_up():
+    p = player(C.JIGGLYPUFF, 364, ground=False, y=60.0)
+    p.action_frame = 5
+    still = np.flatnonzero((reach.compute(p, 7, off=frozenset({"nair"})) <= 7).any(0)).max()
+    p.speed_air_x_self = 1.2
+    assert np.flatnonzero((reach.compute(p, 7, off=frozenset({"nair"})) <= 7).any(0)).max() > still + 5 / reach.CELL

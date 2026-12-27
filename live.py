@@ -68,7 +68,7 @@ def main():
             img = common.heat_rgba(grid, window, args.contrast,
                                    port if len(players) > 1 else None,
                                    show=args.show, width=common.line_width(args),
-                                   grabs=grabs, detail=common.detail(args))
+                                   grabs=grabs, detail=common.detail(args), react=(args.react_first, args.react))
             surf = pygame.image.frombuffer(img.tobytes(), img.shape[1::-1], "RGBA")
             wide = (int((reach.X_MAX - reach.X_MIN) * SCALE),
                     int((reach.Y_MAX - reach.Y_MIN) * SCALE))

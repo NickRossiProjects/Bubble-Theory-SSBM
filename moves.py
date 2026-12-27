@@ -51,6 +51,19 @@ POUND_UP = tuple(round(.69 * .924 ** k, 3) for k in range(22))
 # Jigglypuff's Rest is one of four states (facing x ground/air); only one was recorded.
 REST_ALIASES = {369: 371, 370: 371, 372: 371}
 
+# Which jab follows which, and the frame of the first from which it can: the earliest seen in replays. Holding or tapping A
+# brings them out long before anything else can be done.
+_THREE = {44: (45, 5), 45: (46, 5)}
+_RAPID = {44: (45, 5), 45: (47, 6), 47: (48, 6)}
+NEXT_JAB = {C.FOX: _RAPID, C.FALCO: _RAPID, C.LUIGI: _THREE, C.MARIO: _THREE, C.DOC: _THREE,
+            C.NESS: {44: (45, 4), 45: (46, 5)}, C.SHEIK: {44: (45, 9), 45: (47, 9), 47: (48, 6)},
+            C.CPTFALCON: {44: (45, 8), 45: (46, 7), 46: (47, 11), 47: (48, 5)},
+            C.JIGGLYPUFF: {44: (45, 7)}, C.PEACH: {44: (45, 9)}, C.LINK: {44: (45, 9), 45: (46, 10)},
+            C.YLINK: {44: (45, 9)}, C.YOSHI: {44: (45, 7)}, C.MARTH: {44: (45, 19)}}
+
+# Marth's Dolphin Slash can be tilted forward, by up to this many degrees, until it leaves the ground on this frame.
+TILTED = {C.MARTH: ((367, 368), 6, (0, 9, 18, 28))}
+
 PEACH_FSMASH = [[349], [350], [351]]
 FLOAT_AERIALS = [344, 345, 346, 347, 348]
 

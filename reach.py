@@ -55,7 +55,17 @@ STOPPING = 2                      # frames to stop a run: braking, then crouchin
 # alone would have it.
 LEDGEDASH_RISE = {C.FOX: 6, C.FALCO: 8, C.PIKACHU: 6, C.PICHU: 6, C.LUIGI: 10, C.MARIO: 10, C.DOC: 10}
 LEDGE_SNAP = 2.3                  # how far below the edge an air dodge can still land on it
+DIP = {C.JIGGLYPUFF: 0.0, C.PEACH: 2.5}   # how far below the floor their position gets before they land, as the legs are
+DIP_MOST, DIP_USUAL = 8.0, 4.5             # pulled up. The most it can be, and what is usual for everyone else
 SAMPLE = 4                      # how often (frames) to try a double jump, fast fall, etc.
+
+
+def floor_under(p):
+    """How high the main floor is from someone in the air, or None if they are not above it.
+
+    Just before landing they are a little below it, and still about to land.
+    """
+    return None if p.off_stage or p.position.y < -DIP_MOST else -p.position.y
 
 
 def axes(cell):
@@ -145,6 +155,36 @@ def chain_arrays(char, chain):
     return out if out[6].any() else None
 
 
+CHARGE_STATES, CHARGE = (353, 354), 42       # Fire Fox and Fire Bird before they go, and how long that takes
+
+
+def aimed(char, floor, up_only):
+    """Every way a Fire Fox or Fire Bird could still go: hitboxes like hits_of, for someone facing right."""
+    speeds, (px, py), (a, b, r) = FLIGHT[char]
+    far, out = np.cumsum(speeds), []
+    for angle in np.radians(range(0 if up_only else -90, 91, 10)):
+        cos, sin = math.cos(angle), math.sin(angle)
+        up = far * sin if floor is None else np.maximum(far * sin, floor)          # along the floor once it is reached
+        out.append((np.arange(1, len(far) + 1), far * cos + px + a * cos - b * sin, up + py + a * sin + b * cos))
+    frame, forward, up = (np.concatenate(v) for v in zip(*out))
+    return frame, forward, up, np.full(len(frame), r), False
+
+
+@lru_cache(maxsize=None)
+def tilts(char, chain):
+    """A move that can be tilted, at each angle, as hitboxes like hits_of. Any other move: just as it is."""
+    states, _, degrees = moves.TILTED.get(char, ((), 0, ()))
+    data = chain_arrays(char, chain)
+    if data is None or chain[0] not in states:
+        return () if data is None else (hits_of(data),)
+    return tuple(hits_of(tilt(data, math.radians(d))) for d in degrees)
+
+
+def tilt(data, angle):
+    """The same move with the way up leaning forward."""
+    return (data[0], data[1] + data[2] * math.sin(angle), data[2] * math.cos(angle), *data[3:])
+
+
 GLIDE_TOP, GLIDE_FRAMES = 20, 60
 RUSH = 4.5                      # units per frame that only a move itself can give
 
@@ -172,12 +212,6 @@ def hits_of(data):
     frame, box = np.nonzero(hit)
     return (offset[frame], lx[frame] + hx[frame, box], ly[frame] + hy[frame, box], r[frame, box],
             still(data))
-
-
-@lru_cache(maxsize=None)
-def chain_hits(char, chain):
-    data = chain_arrays(char, chain)
-    return None if data is None else hits_of(data)
 
 
 _spare = []          # cleared canvases kept for reuse: allocating them was most of the work
@@ -381,7 +415,8 @@ class Planner:
                 vy = max(vy - gravity, fast_fall if vy < fall else fall)
             x, y = x + vx, y + vy
             if floor is not None and y <= floor and vy <= 0:
-                path += [(x, floor)] * (W + 1 - t)
+                path.append((x, max(y, floor - DIP.get(self.p.character, DIP_USUAL))))      # an attack still hits here
+                path += [(x, floor)] * (W - t)
                 landed = t
                 break
             path.append((x, y))
@@ -526,9 +561,9 @@ class Planner:
                 left = self.slide(path[landed][0], path[landed][0] - path[landed - 1][0],
                                   landed, landed + lag)
                 if left:
-                    self.fall_off(left[1], path[landed][1], left[2], left[0], face)
+                    self.fall_off(left[1], ground, left[2], left[0], face)
             if landed is not None and not left:
-                x1, y1 = path[landed]
+                x1, y1 = path[landed][0], ground
                 v = x1 - path[landed - 1][0] if landed > t0 else 0.0
                 for _ in range(min(lag, W - landed)):              # sliding all the while
                     v = self.rubbed(v)
@@ -829,7 +864,7 @@ class Planner:
             if p.on_ground:
                 shot(fire, 0.0, 0.0, self.face, gun.ground_muzzle)
             else:
-                floor = None if p.off_stage or p.position.y < 0 else -p.position.y
+                floor = floor_under(p)
                 path, landed = self.fly(0, 0, p.speed_air_x_self, p.speed_y_self, 0, 0, floor)
                 if landed is None or landed > fire:
                     shot(fire, *path[fire - 1], self.face, gun.air_muzzle)
@@ -863,7 +898,7 @@ class Planner:
             if p.on_ground:
                 add(left, (0.0, 0.0), self.face, False, 0.0)
             else:
-                floor = None if p.off_stage or p.position.y < 0 else -p.position.y
+                floor = floor_under(p)
                 path, landed = self.fly(0, 0, p.speed_air_x_self, p.speed_y_self, 0, 0, floor)
                 if landed is None or landed > left:
                     add(left, path[left - back], self.face, True, floor)
@@ -954,7 +989,7 @@ class Planner:
             shielding = "shield" in on and action in SHIELDING
             self.on_ground(wait, shielding)
         else:
-            floor = None if p.off_stage or p.position.y < 0 else -p.position.y
+            floor = floor_under(p)
             vy, again = p.speed_y_self, 1
             if jumping:
                 again = getattr(p, "jump_wait", None)
@@ -973,6 +1008,45 @@ class Planner:
         """Attacks whose movement comes from the animation, or that slide. starts: [(t, x, y, face, speed)]."""
         if starts:
             self.paint_hits(hits_of(data), self.columns(starts), canvas or self.canvas)
+
+    def next_jabs(self):
+        """The rest of a string of jabs, for one that has started it."""
+        table, action, now, t = moves.NEXT_JAB.get(self.p.character, {}), self.p.action.value, self.p.action_frame, 0
+        while action in table and t < self.window:
+            following, first = table[action]
+            t += max(first - now, 0)
+            data = move_arrays(self.p.character, following)
+            if data is not None and data[6].any():
+                self.paint_fixed((data[0] + t, *data[1:]), [(0, 0.0, 0.0, self.face)])
+            action, now = following, 0
+
+    def take_off(self):
+        """A Fire Fox or Fire Bird that is about to go, whichever way that will be."""
+        p = self.p
+        left = max(CHARGE - p.action_frame, 0)
+        if p.character not in FLIGHT or left >= self.window:
+            return
+        floor = 0.0 if p.on_ground else floor_under(p)
+        x, y = (0.0, 0.0) if p.on_ground else (p.speed_air_x_self * left, p.speed_y_self * left)
+        hits = aimed(p.character, None if floor is None else min(floor - y, 0.0), p.on_ground)
+        self.paint_hits(hits, self.columns([(left, x, y, face) for face in (1, -1)]), self.canvas)
+
+    def under_way(self, rest, data):
+        """The rest of a special in progress in the air, whose own movement is on record: each way it can still go."""
+        p, now = self.p, self.p.action_frame
+        moving = np.flatnonzero((np.abs(np.diff(data[1], prepend=0)) > .01) | (np.abs(np.diff(data[2], prepend=0)) > .01))
+        start = int(data[0][moving[0]]) if len(moving) else 0
+        if start - 1 > now:                # still winding up, and drifting on until it goes
+            drift = np.minimum(rest[0], start - 1 - now)
+            rest = (rest[0], rest[1] + drift * self.after(p.speed_air_x_self) * self.face, rest[2] + drift * p.speed_y_self,
+                    *rest[3:])
+        states, free, degrees = moves.TILTED.get(p.character, ((), 0, ()))
+        if p.action.value not in states:
+            return [(rest, self.face)]
+        if now < free:                     # can also be turned round
+            return [(tilt(rest, math.radians(d)), face) for d in degrees for face in (self.face, -self.face)]
+        return [(tilt(rest, math.atan2(p.speed_air_x_self * self.face, max(p.speed_y_self, .5))), self.face)] \
+            if p.speed_y_self > .5 else [(rest, self.face)]
 
     def sliding(self, rest, data):
         """The rest of a move in progress on the ground, with the speed they still have."""
@@ -1013,7 +1087,7 @@ class Planner:
         t = t0[:, None] + offset                               # (starts, frames)
         tc = np.minimum(t, self.window).astype(int)
         x, y = paths[path[:, None], tc, 0], paths[path[:, None], tc, 1]
-        alive = (t <= self.window) & ~np.logical_or.accumulate(y <= floor[:, None], axis=1)
+        alive = (t <= self.window) & (y != floor[:, None])           # fly() leaves them on the floor once they land
         frame, box = np.nonzero(hit)
         ok = alive[:, frame]
         self.canvas.add((x[:, frame] + face[:, None] * hx[frame, box])[ok],
@@ -1048,8 +1122,7 @@ class Planner:
                 continue
             starts = self.columns(table.values())
             for chain in kinds[kind]:
-                hits = chain_hits(char, tuple(chain)) if self.allows(chain) else None
-                if hits is not None:
+                for hits in tilts(char, tuple(chain)) if self.allows(chain) else ():
                     self.paint_hits(hits, starts, self.target(chain))
         if not self.paths:
             return
@@ -1064,8 +1137,7 @@ class Planner:
             if kind == "air" and starts:
                 fixed = self.columns([(t, *paths[i][t], f) for t, i, f, _ in starts])
                 for chain in specials.get("air", []):
-                    hits = chain_hits(char, tuple(chain)) if self.allows(chain) else None
-                    if hits is not None:
+                    for hits in tilts(char, tuple(chain)) if self.allows(chain) else ():
                         self.paint_hits(hits, fixed, self.target(chain))
 
 
@@ -1135,15 +1207,21 @@ def compute(p, window, stats=None, enabled=ALL, cell=CELL, split_grabs=False, of
                     *(a[left] for a in data[3:]))
             floating = p.character == C.PEACH and action in moves.FLOAT_AERIALS
             if action in moves.aerials(p.character) or floating:
-                floor = None if p.off_stage or p.position.y < 0 else -p.position.y
+                floor = floor_under(p)
                 planner.paint_aerial(rest, *planner.carried_on(action, floor))
             elif not p.on_ground and still(data):
                 # A special with no movement of its own on record goes on as fast as it is going.
                 path = np.arange(window + 1)[:, None] * (p.speed_air_x_self, p.speed_y_self)
                 planner.paint_aerial(rest, [(0, 0, planner.face, None)], path[None])
+            elif p.on_ground:
+                planner.paint_fixed(planner.sliding(rest, data), [(0, 0.0, 0.0, planner.face)], planner.target((action,)))
             else:
-                planner.paint_fixed(planner.sliding(rest, data) if p.on_ground else rest, [(0, 0.0, 0.0, planner.face)],
-                                    planner.target((action,)))
+                for way, face in planner.under_way(rest, data):
+                    planner.paint_fixed(way, [(0, 0.0, 0.0, face)], planner.target((action,)))
+    if planner.allows((action,)):
+        planner.next_jabs()
+        if action in CHARGE_STATES:
+            planner.take_off()
 
     planner.plan()
     planner.paint()

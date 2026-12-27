@@ -107,12 +107,15 @@ def test_modes_and_ports():
 
 def test_contrast_styles():
     first_last = {}
-    for style in ("normal", "high", "bands"):
+    for style in ("normal", "high"):
         lut = common.colour_table(20, style).astype(int)
         first_last[style] = np.abs(lut[1] - lut[20]).sum()
         assert lut[0, 3] == 0 and lut[21, 3] == 0
     assert first_last["high"] > first_last["normal"]
-    assert len({tuple(c) for c in common.colour_table(20, "bands")[1:21]}) == 4
+    for port in (None, 1):
+        bands = [tuple(c) for c in common.colour_table(30, "bands", port, react=(15, 20))]
+        assert len(set(bands[1:16])) == len(set(bands[16:21])) == len(set(bands[21:31])) == 1
+        assert len({bands[15], bands[20], bands[21]}) == 3 and bands[0] == bands[31] == (0, 0, 0, 0)
 
 
 def test_projection():
@@ -1289,7 +1292,7 @@ def test_menu_choices_are_capitalized_and_still_set_the_option():
     args = overlay.parse(["--contrast", "bands", "--cover", "screen"])
     w = panel.make_panel(args, lambda: None)
     find = lambda name: w.findChild(QtWidgets.QComboBox, name)
-    assert find("contrast").currentText() == "Bands" and find("cover").currentText() == "Screen"
+    assert find("contrast").currentText() == "Reaction Time" and find("cover").currentText() == "Screen"
     for name, choices in (("contrast", ("normal", "high", "bands", "border")), ("region", ("all", "overlap", "exclusion")),
                           ("show", ("fill", "outline", "both")),
                           ("cover", ("game", "window", "screen")), ("display", ("heatmap", "bubble", "both")),
@@ -1811,3 +1814,72 @@ def test_one_bad_frame_does_not_stop_the_overlay(monkeypatch, tmp_path, backgrou
     assert go_on() is None and "a bad frame" in waiting.LOG.read_text() and "heatmap" in waiting.LOG.read_text()
     broken[0] = False
     assert go_on() is not None                                                          # and it is back
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), -float("inf"), 1e30, -1e30])
+def test_impossible_readings_draw_nothing(value):
+    """The game's memory holds leftovers while a match loads. None of it may raise or be drawn."""
+    clean = bytes(launched(4).read(0x80000000, 0x1800000))
+    fp = memory.Melee(lambda a, n: clean[a - 0x80000000:a - 0x80000000 + n]).fighter(1)
+    ram = bytearray(clean)
+    game = memory.Melee(lambda a, n: bytes(ram[a - 0x80000000:a - 0x80000000 + n]))
+    assert game.player(1) and game.launch(1) and game.camera()
+    for offset in (0xB0, 0xB4, 0x80, 0x84, 0xEC, 0x894, 0x195C, 0x1830, *memory.ATTRIBUTES.values()):
+        ram[:] = clean
+        struct.pack_into(">f", ram, fp + offset - 0x80000000, value)
+        assert game.player(1) is None, hex(offset)
+    for offset in (0x8C, 0x90):
+        ram[:] = clean
+        struct.pack_into(">f", ram, fp + offset - 0x80000000, value)
+        assert game.launch(1) is None
+    for offset in (0x14, 0x2C, 0x34, 0x44):
+        ram[:] = clean
+        struct.pack_into(">f", ram, memory.CAMERA + offset - 0x80000000, value)
+        assert game.camera() is None
+
+
+def test_nothing_is_drawn_unreasonably_far_away():
+    cam = memory.Camera((0.0, 10.0, 1e-40), (0.0, 10.0, 0.0), 30.0, wide=False)
+    assert np.abs(overlay.project(cam, [(30.0, 0.0, 0.0)], 1.2)).max() <= overlay.FAR
+    ram = bytearray(fake().read(0x80000000, 0x1800000))
+    struct.pack_into(">f", ram, memory.CAMERA + 0x34 - 0x80000000, 1e-40)     # level with the players
+    assert memory.Melee(lambda a, n: bytes(ram[a - 0x80000000:a - 0x80000000 + n])).camera() is None
+
+
+@pytest.mark.parametrize("width", [13, 24, 40])
+def test_thick_outlines_look_the_same_the_quick_way(width):
+    import cv2
+    area = np.zeros((260, 300), np.uint8)
+    cv2.circle(area, (110, 130), 70, 255, -1)
+    cv2.circle(area, (200, 120), 60, 255, -1)
+    for quick, slow in ((common.shrunk, cv2.erode), (common.grown, cv2.dilate)):
+        exact = slow(area, common._round(width), borderType=cv2.BORDER_CONSTANT, borderValue=0)
+        assert (quick(area, width) != exact).sum() < 0.02 * (exact != area).sum()
+    assert not common.grown(np.zeros_like(area), width).any()
+
+
+@pytest.mark.parametrize("port", [None, 1])
+def test_reaction_colours_have_no_lines(port):
+    grid = np.minimum(np.add.outer(np.arange(60), np.arange(60)) // 8 + 1, 40).astype(np.uint16)
+    picture = common.heat_rgba(grid, 14, "bands", port, react=(4, 9)).reshape(-1, 4)
+    assert len({tuple(c) for c in picture if c[3]}) == 3
+
+
+def test_reaction_contrast_has_its_settings_at_hand():
+    from PySide6 import QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    args = overlay.parse(["--window", "11"])
+    settings = panel.make_panel(args, lambda: None)
+    find = lambda name: settings.findChild(QtWidgets.QWidget, name)
+    shown = lambda name: not find(name).isHidden()
+    assert not shown("heat_react") and not shown("too_short")
+    find("contrast").setCurrentIndex(find("contrast").findData("bands"))
+    assert shown("heat_react") and shown("too_short") and "above 20" in find("too_short").text()
+    find("window").setValue(25)
+    assert not shown("too_short")
+    find("heat_react").setValue(26)
+    assert args.react == 26 and find("react").value() == 26 and shown("too_short")
+    find("display").setCurrentIndex(find("display").findData("both"))
+    find("bubble").setCurrentIndex(find("bubble").findData("time"))
+    assert not shown("heat_react") and shown("react")           # one place at a time
+    settings.close()

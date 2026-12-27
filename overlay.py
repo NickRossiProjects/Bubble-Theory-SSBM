@@ -39,6 +39,9 @@ CAMERA_ASPECT = 1.2173333          # the game camera's own aspect ratio
 EARLY = 15                         # a heatmap this many frames ahead waits its turn; more means the game jumped
 
 
+FAR = 50                           # screens away from the picture that anything is still drawn at
+
+
 def project(cam, points, aspect):
     """World points (N, 3) to normalised screen coordinates, 0..1 from the top left."""
     eye = np.array(cam.eye)
@@ -49,8 +52,9 @@ def project(cam, points, aspect):
     up = np.cross(right, fwd)
     d = np.asarray(points) - eye
     half = (d @ fwd) * np.tan(np.radians(cam.fov) / 2)
-    return np.stack([0.5 + (d @ right) / (half * aspect) / 2,
-                     0.5 - (d @ up) / half / 2], 1)
+    at = np.stack([0.5 + (d @ right) / (half * aspect) / 2,
+                   0.5 - (d @ up) / half / 2], 1)
+    return np.clip(at, -FAR, FAR)                              # drawing a line that is far too long takes seconds
 
 
 def fit(width, height, aspect):
@@ -540,12 +544,15 @@ class Source:
             p = g.player(port)
             if p and p.character in stats.CHARACTERS:
                 values = g.stats_at(g.fighter(port))
+                if not values:
+                    continue
                 players.append(((port, 0), p, values,
                                 self.flying(g.projectiles(port), p, live),
                                 self.edges(port, p), g.shield_stun(port)))
                 nana = g.player(port, follower=True)
+                values = g.stats_at(g.fighter(port, follower=True)) if nana else None
+                nana = nana if values else None
                 if nana:
-                    values = g.stats_at(g.fighter(port, follower=True))
                     players.append(((port, 1), nana, values, (), self.edges(port, nana, True),
                                     g.shield_stun(port, True)))
                 launch = None
@@ -607,7 +614,8 @@ class Source:
                 common.line_width(a), a.grab_colour, common.moves_off(a),
                 common.detail(a), a.display, "all" if a.display == "bubble" else a.region, frozenset(a.ports),
                 tuple((b, b.port(), b.spans()) for b in (self.one, self.two)
-                      if b.port() and b.kind == "time"), tuple(self.hues.items()))
+                      if b.port() and b.kind == "time"), tuple(self.hues.items()),
+                (a.react_first, a.react) if a.contrast == "bands" else None)
 
     def choices(self, launch):
         """The paths to draw. In hitlag: as they hold the stick now, and without DI if that is asked for or the same."""
@@ -710,7 +718,8 @@ class Source:
 
     def work_out(self, players, launches, settings):
         window, enabled, cell, contrast, alpha, show, width, purple, off, detail, *rest = settings
-        display, region, shown, timed, hues = rest
+        display, region, shown, timed, hues, react = rest
+        react = react or (bubble.QUICK, bubble.TYPICAL)
         hues = dict(hues)
         several = len({k[0] for k, *_ in players if k[0] in shown}) > 1
 
@@ -742,7 +751,7 @@ class Source:
                 image, *place = common.heat_rgba(grid, window, contrast,
                                                  hues[port[0]] if several else None, alpha,
                                                  show, width, grabs, detail, crop_only=True,
-                                                 soft=common.soft(window))
+                                                 soft=common.soft(window), react=react)
                 cached = self.cache[port] = (key, image, place)
             return port, cached[1], p, cached[2]
 
@@ -759,7 +768,8 @@ class Source:
         if not self.overlap or self.overlap[0] != key:
             whole = [grid if grabs is None else np.minimum(grid, grabs) for _, _, grid, grabs in held]
             reaches = [(port[0], p.position.x, p.position.y, g) for (port, p, *_), g in zip(held, whole)]
-            look = dict(alpha=alpha, show=show, width=width, detail=detail, crop_only=True, soft=common.soft(window))
+            look = dict(alpha=alpha, show=show, width=width, detail=detail, crop_only=True, soft=common.soft(window),
+                        react=react)
             if region == "overlap":                               # one picture, drawn from the first one's position
                 pictures = {held[0][0]: common.heat_rgba(common.overlap(reaches, cell), window, contrast, None, **look)}
             else:

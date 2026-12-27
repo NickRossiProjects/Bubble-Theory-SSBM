@@ -57,6 +57,11 @@ with open(os.path.join(os.path.dirname(melee.__file__), "actiondata.csv")) as f:
                     for r in csv.DictReader(f) if r["zeroindex"] == "True"}
 
 
+def sane(*values, limit=2000):
+    """Whether these could be real. While a stage loads, the game's memory holds leftovers of anything."""
+    return all(abs(v) < limit for v in values)                 # not true of NaN either
+
+
 class Fighter(melee.PlayerState):
     """A character as read from the game, with what melee.PlayerState has no room for."""
     lag_left = None            # frames until a laggy landing or a throw is over
@@ -94,7 +99,9 @@ class Melee:
         ex, ey, ez = self.floats(CAMERA + 0x2C, 3)
         fov, = self.floats(CAMERA + 0x44)
         tx, ty = self.floats(CAMERA + 0x84, 2)        # screen shake etc.
-        if not 1 < fov < 170:
+        if not 1 < fov < 170 or not sane(ix, iy, iz, ex, ey, ez, tx, ty, limit=20000):
+            return None
+        if ez < 1 or math.hypot(ex - ix, ez - iz) < 1:         # level with the players, or not looking anywhere
             return None
         return Camera((ex + tx, ey + ty, ez), (ix + tx, iy + ty, iz), fov,
                       wide=self.u32(CAMERA_SETUP) >> 26 == 18)
@@ -121,6 +128,10 @@ class Melee:
         recorded = (moves.REST_ALIASES.get(action_id, action_id)
                     if char == melee.Character.JIGGLYPUFF else action_id)
         shown, _, rate = self.floats(fp + 0x894, 3)
+        values, ground, (percent, hitlag, hitstun) = self.stats_at(fp), self.floats(fp + 0xEC)[0], (
+            self.floats(fp + at)[0] for at in (0x1830, 0x195C, 0x2340))
+        if not (values and sane(x, y, shown, percent, hitlag) and sane(vx, vy, ground, limit=200)):
+            return None
         frame = int(shown) + ((char.value, recorded) in ZERO_INDEXED)
         ledge = LEDGES.get(self.u32(STAGE_KIND))
         player = Fighter(
@@ -129,12 +140,12 @@ class Melee:
             facing=self.floats(fp + 0x2C)[0] > 0,
             on_ground=self.u32(fp + 0xE0) == 0,
             speed_air_x_self=vx, speed_y_self=vy,
-            speed_ground_x_self=self.floats(fp + 0xEC)[0],
-            hitlag_left=int(self.floats(fp + 0x195C)[0]),
-            hitstun_frames_left=int(self.floats(fp + 0x2340)[0]) if 75 <= action_id <= 91 else 0,
+            speed_ground_x_self=ground,
+            hitlag_left=int(hitlag),
+            hitstun_frames_left=int(hitstun) if 75 <= action_id <= 91 and sane(hitstun) else 0,
             off_stage=ledge is not None and abs(x) > ledge,
-            percent=self.floats(fp + 0x1830)[0],
-            jumps_left=max(int(self.stats_at(fp).max_jumps) - self.u8(fp + 0x1968), 0),
+            percent=percent,
+            jumps_left=max(int(values.max_jumps) - self.u8(fp + 0x1968), 0),
         )
         if 0.1 < rate < 40:
             if action_id in moves.LAGGY_LANDINGS:          # played faster or slower, to last as long as the lag
@@ -247,7 +258,7 @@ class Melee:
                 inner, flags = other
             edges.append(point(inner, end)[0])
         left, right = edges
-        return (left, right) if left < right else None
+        return (left, right) if left < right and sane(left, right) else None
 
     def hitboxes(self, port, follower=False):
         """A fighter's hitboxes that are out right now, in stage coordinates: ((x, y, radius), ...)."""
@@ -287,14 +298,14 @@ class Melee:
                             continue
                         radius = self.floats(box + 0x1C)[0]
                         x, y = self.floats(box + 0x4C, 2)
-                        if 0 < radius < 60 and abs(x) < 1000 and abs(y) < 1000:
+                        if 0 < radius < 60 and sane(x, y, limit=1000):
                             boxes.append((x, y, radius))
                     if boxes:
                         x, y = self.floats(item + 0x4C, 2)
                         vx, vy = self.floats(item + 0x40, 2)
                         life = self.floats(item + 0xD44)[0]
-                        out.append((gobj, x, y, vx, vy, life if 0 < life < 1000 else None,
-                                    tuple(boxes)))
+                        if sane(x, y, limit=1000) and sane(vx, vy, limit=200):
+                            out.append((gobj, x, y, vx, vy, life if 0 < life < 1000 else None, tuple(boxes)))
             gobj = self.u32(gobj + 0x08)
         return out
 
@@ -304,7 +315,7 @@ class Melee:
         if fp is None:
             return None
         now = self.floats(fp + 0x620, 4)
-        return now[:2], now[2:]
+        return (now[:2], now[2:]) if sane(*now, limit=2) else None
 
     def launch(self, port, sliding=False):
         """What is needed to predict the flight of a character in hitstun, or None.
@@ -331,7 +342,7 @@ class Melee:
             speed = self.floats(fp + 0xF0)[0] or self.floats(fp + 0x8C)[0]
             ground = (speed, self.floats(fp + 0x128)[0] * rub,
                       *(self.floor_edges(port) or (-math.inf, math.inf)))
-        return Launch(*self.floats(fp + 0xB0, 2), *self.floats(fp + 0x80, 2),
+        launch = Launch(*self.floats(fp + 0xB0, 2), *self.floats(fp + 0x80, 2),
                       *self.floats(fp + 0x8C, 2), *self.floats(fp + 0x620, 2),
                       self.floats(fp + 0x195C)[0], hitstun,
                       self.floats(fp + 0x16C)[0], self.floats(fp + 0x170)[0],
@@ -339,23 +350,28 @@ class Melee:
                       LEDGES.get(self.u32(STAGE_KIND)),
                       tuple(self.floats(fp + 0x794 + 8 * i, 2) for i in range(4)),
                       self.blast_zone(), ko_speed, ground)
+        numbers = (*launch[:17], ko_speed, *(v for point in launch.ecb for v in point), *(ground or ())[:2])
+        return launch if sane(*numbers) and sane(launch.kbx, launch.kby, launch.vx, launch.vy, limit=200) else None
 
     def blast_zone(self):
         """(left, right, top, bottom) of the current stage, or None."""
         dx, dy = self.floats(STAGE_INFO + 0x10, 2)         # the camera offset moves it too
         left, right, top, bottom = self.floats(STAGE_INFO + 0x74, 4)
-        if not (left < right and bottom < top):
+        if not (left < right and bottom < top and sane(left, right, top, bottom, dx, dy)):
             return None
         return (left + dx, right + dx, top + dy, bottom + dy)
 
     def stats_at(self, fp):
-        """This character's movement values, straight from the game."""
+        """This character's movement values, straight from the game, or None if they cannot be."""
         values = {}
         for name, offset in ATTRIBUTES.items():
             if name == "max_jumps":
                 values[name] = self.u32(fp + offset)
             else:
                 values[name] = self.floats(fp + offset)[0]
+        jumps = values["max_jumps"]
+        if not (sane(*values.values(), limit=500) and 1 <= jumps <= 10 and values["gravity"] > 0 and values["fall"] > 0):
+            return None
         for name in ("squat", "land", "nair", "fair", "bair", "uair", "dair"):
             values[name] = int(round(values[name]))
         values["air_accel"] += self.floats(fp + 0x174)[0]        # stick part + base part
@@ -366,4 +382,5 @@ class Melee:
             if self.valid(table):
                 values["air_jumps"] = self.floats(table + 0x14, 5)
                 values["jump_x_air"] = self.floats(table + 0x08)[0]
-        return Stats(**values)
+        rest = values["air_accel"], values["walk_start"], values["dash_accel"], values["jump_x_air"]
+        return Stats(**values) if sane(*rest, *values.get("air_jumps", ()), limit=500) else None

@@ -2,6 +2,17 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.94** The Bands contrast is now Reaction Time: too soon to react to, only in time with a quick reaction, or time to
+  react, by the same two reaction times as the bubble.
+- **v33.93** Bands contrast has no black lines any more. They were also a frame away from where the colors change.
+- **v33.92** Moves no longer vanish from the heatmap in the frames before a landing. Someone falling fast is briefly a
+  little below the floor, which was taken for being under the stage. Also from comparing with 12,741 hits in replays: the
+  next jab of a string, Fire Fox and Fire Bird in every direction while they charge, the angles of Marth's Dolphin Slash,
+  and drifting while a special winds up. Hits more than ten units outside the heatmap went from 0.6% to 0.15%.
+- **v33.91** Follow-up to the v33.90 crash, from running replays and deliberately spoiled game memory through the whole
+  overlay. Readings that cannot be real, which the game's memory can hold while a match loads, are now left out. Some of
+  them used to blank a picture, and a few stopped the overlay for seconds. Thick outlines are also up to five times
+  quicker to draw, and look the same.
 - **v33.90** Fox's Illusion no longer freezes the overlay. A rush such as that one does not carry its speed on once it is
   over. Any error while working out a frame now costs that frame alone, and is written to error.log.
 - **v33.89** Checked against 13,000 hits in replays. An aerial in progress can still drift and fall fast, grabs and attacks
