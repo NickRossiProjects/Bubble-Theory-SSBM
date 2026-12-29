@@ -17,6 +17,8 @@ DI_COLOURS = {"none": (255, 255, 255), "max": (150, 154, 164), "stick": (255, 24
 # The path flown is coloured by the stun left: violet as it runs out, pink, then yellow for plenty.
 STUN_COLOURS = ((0, (125, 75, 255)), (15, (255, 90, 200)), (30, (255, 225, 60)))
 ECB_COLOUR = (60, 255, 120)
+SHARED, SHARED_ALPHA = (72, 72, 72), 1.9      # where more than one player can hit: darker than any player's colour, or it
+                                       # is lost next to the light ones. And how much denser than the rest
 GRAB_COLOUR = (164, 88, 226)          # a soft purple, so it does not take over the picture
 FINE_WINDOW = 8                       # longest look-ahead with the finest pixels
 SMOOTH_WINDOW = 10                    # longest look-ahead with finer edges; a little beyond it they are softened
@@ -66,8 +68,8 @@ def add_arguments(ap):
                     help="compare the recorded hitboxes of every move used with the game's own")
     ap.add_argument("--display", choices=("heatmap", "bubble", "both"), default="heatmap",
                     help="the reach heatmap, your own bubble, or both")
-    ap.add_argument("--region", choices=("all", "overlap", "exclusion"), default="all",
-                    help="heatmap: everything, only where both characters can hit, or only where one can and the other cannot")
+    ap.add_argument("--region", choices=("all", "gray", "overlap", "exclusion"), default="all",
+                    help="heatmap: everything, the same with what both can hit in gray, only where both characters can hit, or only where one can and the other cannot")
     ap.add_argument("--me", type=int, choices=(1, 2, 3, 4), default=1, help="port the bubble goes on (default 1)")
     ap.add_argument("--player", default="me",
                     help="whose data shapes the bubble: me, or a connect code whose replays were analyzed")
@@ -174,6 +176,41 @@ def contested(reaches, k, window, cell):
     return out
 
 
+def in_gray(layers, alpha):
+    """The pictures with gray where the reach of different players meets.
+
+    layers: (port, picture, x, y, area, edge), with the picture's top left corner in pixels and masks (0 or 255) of what
+    it covers and of its outline, which stays on top. Each shared spot is gray in the first picture there, and empty in
+    the others.
+    """
+    gray, out = _packed(SHARED, min(255, round(alpha * SHARED_ALPHA))), []
+    for k, (port, image, x, y, area, edge) in enumerate(layers):
+        high, wide = area.shape
+        shared, taken = None, None
+        for j, (other, _, ox, oy, theirs, _) in enumerate(layers):
+            top, left = max(y, oy), max(x, ox)
+            bottom, right = min(y + high, oy + theirs.shape[0]), min(x + wide, ox + theirs.shape[1])
+            if j == k or top >= bottom or left >= right or other == port and j > k:
+                continue
+            at = slice(top - y, bottom - y), slice(left - x, right - x)
+            both = cv2.bitwise_and(area[at], theirs[top - oy:bottom - oy, left - ox:right - ox])
+            if other != port:
+                shared = np.zeros_like(area) if shared is None else shared
+                shared[at] |= both
+            if j < k:
+                taken = np.zeros_like(area) if taken is None else taken
+                taken[at] |= both
+        if shared is not None and shared.any():
+            image = image.copy()
+            pixels = image.view(np.uint32)[..., 0]
+            shared &= ~edge
+            np.putmask(pixels, shared, gray)
+            if taken is not None:
+                np.putmask(pixels, shared & taken, np.uint32(0))
+        out.append(image)
+    return out
+
+
 def overlap(reaches, cell):
     """The frame by which at least two players can hit each point, on the first one's grid.
 
@@ -238,7 +275,7 @@ def colour_table(window, style, port=None, alpha=110, react=(bubble.QUICK, bubbl
 
 
 def heat_rgba(grid, window, style, port=None, alpha=110, show="fill", width=3, grabs=None,
-              detail=1, crop_only=False, soft=False, react=(bubble.QUICK, bubble.TYPICAL)):
+              detail=1, crop_only=False, soft=False, react=(bubble.QUICK, bubble.TYPICAL), masks=False):
     """Grid (row 0 = bottom) to an RGBA image (row 0 = top).
 
     With `grabs` given, `grid` holds strikes only and the grab range is drawn in purple on top.
@@ -246,7 +283,7 @@ def heat_rgba(grid, window, style, port=None, alpha=110, show="fill", width=3, g
     smoothed and drawn at the finer size.
     With `soft`, the outlines blend into what is beside them, which hides the stair steps without the cost of `detail`.
     With `crop_only`, returns (image, x, y, width, height): just the used part, where it goes and
-    the size of the whole picture, which is much quicker at fine sizes.
+    the size of the whole picture, which is much quicker at fine sizes. With `masks` too, also what in_gray() needs.
     """
     reachable = grid if grabs is None else np.minimum(grid, grabs)
     k = detail
@@ -257,7 +294,8 @@ def heat_rgba(grid, window, style, port=None, alpha=110, show="fill", width=3, g
     rows, cols = np.flatnonzero(hit.any(axis=1)), np.flatnonzero(hit.any(axis=0))
     if not rows.size:
         if crop_only:
-            return np.zeros((0, 0, 4), np.uint8), 0, 0, full_w, full_h
+            nothing = (np.zeros((0, 0), np.uint8),) * 2 if masks else ()
+            return np.zeros((0, 0, 4), np.uint8), 0, 0, full_w, full_h, *nothing
         return np.zeros((full_h, full_w, 4), np.uint8)
     top, left = max(rows[0] - spare, 0) // 2 * 2, max(cols[0] - spare, 0) // 2 * 2    # even: k may be 1.5
     crop = (slice(top, rows[-1] + spare + 1), slice(left, cols[-1] + spare + 1))
@@ -289,12 +327,16 @@ def heat_rgba(grid, window, style, port=None, alpha=110, show="fill", width=3, g
         if grabs is not None:
             edges.append((_finer(grabs <= window, k), GRAB_COLOUR))
     width = round(width * k)                              # width counts grid pixels
-    for area, colour in edges:
-        (_strong_edge if strong else _draw_edge)(img, area, colour, alpha, width, soft and k == 1)
+    for area_, colour in edges:
+        (_strong_edge if strong else _draw_edge)(img, area_, colour, alpha, width, soft and k == 1)
     y, x = round(top * k), round(left * k)
     img = _bytes(img[:full_h - y, :full_w - x])
     if crop_only:                       # row 0 goes to the top, so y counts down from there
-        return (cv2.flip(img, 0), x, full_h - y - img.shape[0], full_w, full_h)
+        place = x, full_h - y - img.shape[0], full_w, full_h
+        if masks:
+            edge = cv2.bitwise_xor(area, shrunk(area, width + (soft and k == 1))) if show != "fill" or strong else area * 0
+            place += tuple(cv2.flip(np.ascontiguousarray(m[:img.shape[0], :img.shape[1]]), 0) for m in (area, edge))
+        return (cv2.flip(img, 0), *place)
     out = np.zeros((full_h, full_w, 4), np.uint8)
     out[y:y + img.shape[0], x:x + img.shape[1]] = img
     return np.ascontiguousarray(out[::-1])

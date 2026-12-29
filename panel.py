@@ -257,9 +257,11 @@ def fill(panel, scroll, args):
 
     port_ticks("ports", "port", heat)
 
-    choice("Reach", "region", (("Show All", "all"), ("Show Overlap Only", "overlap"),
+    choice("Reach", "region", (("Show All", "all"), ("Show All, Gray Overlap", "gray"),
+                               ("Show Overlap Only", "overlap"),
                                ("Show Exclusion Only", "exclusion")), heat)
     content.findChild(QtWidgets.QComboBox, "region").setToolTip(
+        "Gray Overlap: each in their own colors, and gray where both can hit\n"
         "Overlap: where both characters can hit. Exclusion: where one can and the other cannot.")
 
     choice("Colors", "colours", (("Team Colors", "team"), ("Port Colors", "port")), heat)

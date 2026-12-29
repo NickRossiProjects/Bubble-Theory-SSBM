@@ -1293,7 +1293,7 @@ def test_menu_choices_are_capitalized_and_still_set_the_option():
     w = panel.make_panel(args, lambda: None)
     find = lambda name: w.findChild(QtWidgets.QComboBox, name)
     assert find("contrast").currentText() == "Reaction Time" and find("cover").currentText() == "Screen"
-    for name, choices in (("contrast", ("normal", "high", "bands", "border")), ("region", ("all", "overlap", "exclusion")),
+    for name, choices in (("contrast", ("normal", "high", "bands", "border")), ("region", ("all", "gray", "overlap", "exclusion")),
                           ("show", ("fill", "outline", "both")),
                           ("cover", ("game", "window", "screen")), ("display", ("heatmap", "bubble", "both")),
                           ("bubble", ("habits", "payoff", "style", "time")),):
@@ -1384,7 +1384,7 @@ def test_region_choice_goes_with_the_bubble():
     pick.setCurrentIndex(0)
     _, layers = s.next()
     assert s.overlapping is None and all(image.size for _, image, *_ in layers)          # both heatmaps are back
-    pick.setCurrentIndex(2)
+    pick.setCurrentIndex(pick.findData("exclusion"))
     _, layers = s.next()
     assert s.overlapping and all(image.size for _, image, *_ in layers)
     s.args.display = "bubble"
@@ -1489,7 +1489,7 @@ def test_teammates_get_neighbouring_colours():
 
 
 @pytest.mark.parametrize("contrast", ["normal", "high", "bands", "border"])
-@pytest.mark.parametrize("region", ["all", "exclusion"])
+@pytest.mark.parametrize("region", ["all", "gray", "exclusion"])
 def test_the_heatmap_is_in_team_colours(contrast, region):
     args = overlay.parse(["--delay", "0", "--contrast", contrast, "--region", region, "--no-grab-colour", "--window", "4"])
     game = in_teams({1: 1, 2: 0, 3: 1, 4: 0})
@@ -1883,3 +1883,52 @@ def test_reaction_contrast_has_its_settings_at_hand():
     find("bubble").setCurrentIndex(find("bubble").findData("time"))
     assert not shown("heat_react") and shown("react")           # one place at a time
     settings.close()
+
+
+@pytest.mark.parametrize("contrast", ["normal", "high", "bands", "border"])
+@pytest.mark.parametrize("cell", ["1", "3"])
+def test_the_shared_part_is_gray_and_drawn_once(contrast, cell):
+    look = "--show", "fill", "--outline-cell", cell, "--contrast", "normal"
+    gray = lambda image: (image[..., 3] > 0) & (image[..., :3] == common.SHARED).all(-1)
+    s, (_, layers) = overlapping(30, "--region", "gray", *look)
+    _, (_, whole) = overlapping(30, "--region", "all", *look)
+    _, (_, both) = overlapping(30, "--region", "overlap", *look)
+    drawn = lambda layer: np.count_nonzero(layer[1][..., 3])
+    size = drawn(both[0])
+    assert s.overlapping is None
+    assert abs(gray(layers[0][1]).sum() - size) < .05 * size and not gray(layers[1][1]).any()
+    assert drawn(layers[0]) == drawn(whole[0]) and abs(drawn(whole[1]) - drawn(layers[1]) - size) < .05 * size
+    _, (_, far) = overlapping(200, "--region", "gray", "--contrast", contrast)
+    _, (_, plain) = overlapping(200, "--region", "all", "--contrast", contrast)
+    assert all(np.array_equal(a[1], b[1]) for a, b in zip(far, plain))           # nothing shared: as always
+
+
+def test_a_spot_that_three_share_is_gray_once():
+    area = np.full((10, 20), 255, np.uint8)
+    picture = np.full((10, 20, 4), 90, np.uint8)
+    layers = [(port, picture, 5, 5, area, area * 0) for port in (1, 1, 2, 3)]    # port 1: Ice Climbers
+    out = common.in_gray(layers, 110)
+    assert (out[0][..., :3] == common.SHARED).all() and not any(image.any() for image in out[1:])
+    assert (picture == 90).all()                                                 # the next frame needs them as they were
+
+
+def test_the_gray_is_where_they_are_now():
+    """The shapes are worked out a little ahead of being drawn. Where they meet has to be as they are drawn."""
+    s, (_, before) = overlapping(30, "--region", "gray", "--show", "fill", "--no-grab-colour", "--outline-cell", "1")
+    fresh, (_, now) = overlapping(12, "--region", "gray", "--show", "fill", "--no-grab-colour", "--outline-cell", "1")
+    old = s.drawn                                                                # still those of 30 apart
+    moved = {port: p for port, _, p, _ in now}
+    late = s.meet([(port, image, moved[port], place) for port, image, _, place in old])
+    assert all(np.array_equal(a[1], b[1]) for a, b in zip(late, now))
+    assert not np.array_equal(before[0][1], now[0][1])
+
+
+def test_the_gray_of_a_teams_match_stands_out():
+    """Against the fill of every colour, on a dark, a medium and a bright stage."""
+    on = lambda rgba, stage: (np.float32(rgba[:3]) * rgba[3] + np.float32(stage) * (255 - rgba[3])) / 255
+    alpha = overlay.parse([]).alpha
+    gray = *common.SHARED, min(255, round(alpha * common.SHARED_ALPHA))
+    for hue in common.HUES:
+        for fill in common.colour_table(7, "normal", hue, alpha)[1:8]:
+            for stage, least in (((22, 20, 34), 12), ((90, 84, 110), 40), ((150, 190, 215), 60)):
+                assert np.abs(on(gray, stage) - on(fill, stage)).max() > least, (hue, stage)

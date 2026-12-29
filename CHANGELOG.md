@@ -2,6 +2,9 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.97** The gray of *Show All, Gray Overlap* is darker, so that it stands out from light blue and yellow-green.
+- **v33.96** The gray of *Show All, Gray Overlap* no longer trails behind when someone moves.
+- **v33.95** Reach has a new choice, *Show All, Gray Overlap*: each player in their colors, and gray where both can hit.
 - **v33.94** The Bands contrast is now Reaction Time: too soon to react to, only in time with a quick reaction, or time to
   react, by the same two reaction times as the bubble.
 - **v33.93** Bands contrast has no black lines any more. They were also a frame away from where the colors change.

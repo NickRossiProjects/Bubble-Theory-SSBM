@@ -46,7 +46,7 @@ reach it, not that it is safe.
 | Setting | What it does |
 |---|---|
 | **Ports** | whose reach to show |
-| **Reach** | *Show Overlap Only*: where both characters can hit. *Show Exclusion Only*: where one can and the other cannot |
+| **Reach** | *Show All, Gray Overlap*: gray where both characters can hit. *Show Overlap Only*: where both characters can hit. *Show Exclusion Only*: where one can and the other cannot |
 | **Colors** | *Team Colors*: in a teams match, everyone gets a color of their team. *Port Colors*: always by port |
 | **Contrast** | how strongly early and late frames differ. *Reaction Time* sorts them into too soon to react to, only in time with a quick reaction, and time to react; set **Frames Ahead** above 20 to see all three. *Border-High* adds an edge that stands out on any stage |
 | **Outline/Fill** | show the edge, the inside, or both |

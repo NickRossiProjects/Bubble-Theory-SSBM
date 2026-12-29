@@ -516,6 +516,7 @@ class Source:
         self.teams = {}, 0                      # who is on which team, and the frame that was read on
         self.hues = common.hues({})             # {port: its colour, as a key of common.HUES}
         self.stuns = []                         # (port, player, frames left, kind)
+        self.met = None                         # the last pictures with gray where they meet, and what of
         self.overlap = None                     # the last overlap or exclusion drawn: (what it was made from, pictures)
         self.overlapping = None                 # whether there is any, or None when it is not asked for
         self.view = None                        # what the camera and the characters were last seen doing
@@ -743,7 +744,7 @@ class Source:
                     return port, cached[1], p, cached[2]
                 grid, grabs = reach.compute(p, window, values, enabled, cell, split_grabs=True,
                                             off=off, projectiles=shots, edges=edges, stun=stun)
-                if region != "all":                               # put together below, once everyone's is known
+                if region not in ("all", "gray"):                 # put together below, once everyone's is known
                     kept = common.select(grid, grabs, purple and region == "exclusion")
                     cached = self.cache[port] = (key, np.zeros((0, 0, 4), np.uint8), (0, 0, 0, 0), *kept)
                     return port, cached[1], p, cached[2]
@@ -751,13 +752,13 @@ class Source:
                 image, *place = common.heat_rgba(grid, window, contrast,
                                                  hues[port[0]] if several else None, alpha,
                                                  show, width, grabs, detail, crop_only=True,
-                                                 soft=common.soft(window), react=react)
+                                                 soft=common.soft(window), react=react, masks=region == "gray")
                 cached = self.cache[port] = (key, image, place)
             return port, cached[1], p, cached[2]
 
         # One after the other: side by side they keep waiting for each other, which takes longer.
         drawn = [one(player) for player in players]
-        if region == "all":
+        if region in ("all", "gray"):                            # the gray is added as it is drawn, by meet()
             self.overlapping = None
             return drawn
         held = [(port, p, *self.cache[port][3:]) for port, _, p, _ in drawn if port[0] in shown]
@@ -870,9 +871,23 @@ class Source:
                                                           p.hitlag_left) for k, p in current.items()))
         self.one.update(current, count)
         self.two.update(current, count)
-        shown = [(port, image, current[port], place)
-                 for port, image, _, place in self.drawn if port in current]
+        shown = self.meet([(port, image, current[port], place)
+                           for port, image, _, place in self.drawn if port in current])
         return (cam, shown) if shown else None
+
+    def meet(self, layers):
+        """Gray where their reach is shared, by where they are now: the shapes are from a little earlier."""
+        with_masks = [layer for layer in layers if len(layer[3]) > 4]
+        if not with_masks:
+            return layers
+        finer = with_masks[0][3][2] / (reach.X_MAX - reach.X_MIN)       # pixels to a unit
+        key = [(id(image), round(p.position.x * finer), round(-p.position.y * finer)) for _, image, p, _ in with_masks]
+        if not self.met or self.met[0] != key:
+            pictures = common.in_gray([(port[0], image, x + place[0], y + place[1], *place[4:]) for
+                                       (port, image, _, place), (_, x, y) in zip(with_masks, key)], self.args.alpha)
+            self.met = key, pictures, with_masks                   # keeps them, so that an id stays theirs
+        pictures = {layer[0]: image for layer, image in zip(with_masks, self.met[1])}
+        return [(port, pictures.get(port, image), p, place[:4]) for port, image, p, place in layers]
 
 
 def make_widget(source, args, pid=None):
