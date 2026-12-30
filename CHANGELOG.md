@@ -2,6 +2,7 @@
 
 Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
 
+- **v33.98** Now under the MIT License. The program is the same as v33.97.
 - **v33.97** The gray of *Show All, Gray Overlap* is darker, so that it stands out from light blue and yellow-green.
 - **v33.96** The gray of *Show All, Gray Overlap* no longer trails behind when someone moves.
 - **v33.95** Reach has a new choice, *Show All, Gray Overlap*: each player in their colors, and gray where both can hit.

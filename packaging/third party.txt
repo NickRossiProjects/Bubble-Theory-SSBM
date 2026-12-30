@@ -1,4 +1,4 @@
-Bubble Theory is Copyright (C) 2026 NickRossiProjects, under the GNU General Public License, version 3 (GPL-3.0.txt). It comes
+Bubble Theory is Copyright (C) 2026 NickRossiProjects, under the MIT License (LICENSE.txt, next to the program). It comes
 without any warranty. Its hitbox data is derived from libmelee and stays under the GNU Lesser General Public License, version 3.
 
 This program includes Python and the open source packages listed in this folder, each under its own licence.

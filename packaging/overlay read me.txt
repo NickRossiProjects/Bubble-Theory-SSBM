@@ -14,4 +14,4 @@ program.
 
 If something goes wrong, details are kept in the .bubble-theory folder in your user folder.
 Guide and source code: https://github.com/NickRossiProjects/Bubble-Theory-SSBM
-License: GNU General Public License, version 3. See LICENSE.txt, and the licences folder for what it includes.
+License: MIT. See LICENSE.txt, and the licences folder for what it includes.

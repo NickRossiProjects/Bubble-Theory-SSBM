@@ -291,8 +291,8 @@ from this repository.
 
 Copyright (C) 2026 NickRossiProjects
 
-Bubble Theory is free software under the [GNU General Public License, version 3](LICENSE). You may use, change and share it.
-Versions you share must stay under the same license, with their source code. It comes without any warranty.
+Bubble Theory is under the [MIT License](LICENSE). You may use, change and share it, as long as you keep the copyright and
+license notice. It comes without any warranty.
 
 The hitbox data in `data.json` is derived from [libmelee](https://github.com/vladfi1/libmelee) and stays under its license, the
 [GNU Lesser General Public License, version 3](packaging/LGPL-3.0.txt). The Windows download lists the licenses of everything
