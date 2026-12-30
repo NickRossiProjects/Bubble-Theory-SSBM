@@ -56,6 +56,7 @@ def main():
                    check=True, env=env)
     folder = DIST / name
     shutil.copyfile(HERE / "overlay read me.txt", folder / "Read Me.txt")
+    shutil.copyfile(ROOT / "LICENSE", folder / "LICENSE.txt")
     (folder / "licences").mkdir()
     shutil.copyfile(HERE / "third party.txt", folder / "licences" / "About.txt")
     for text in ("LGPL-3.0.txt", "GPL-3.0.txt"):                # the first adds to the second

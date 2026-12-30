@@ -286,3 +286,14 @@ Tests: `pip install pytest`, then `pytest`. GitHub [builds the standalone progra
 from this repository.
 
 </details>
+
+## License
+
+Copyright (C) 2026 NickRossiProjects
+
+Bubble Theory is free software under the [GNU General Public License, version 3](LICENSE). You may use, change and share it.
+Versions you share must stay under the same license, with their source code. It comes without any warranty.
+
+The hitbox data in `data.json` is derived from [libmelee](https://github.com/vladfi1/libmelee) and stays under its license, the
+[GNU Lesser General Public License, version 3](packaging/LGPL-3.0.txt). The Windows download lists the licenses of everything
+else it includes.
