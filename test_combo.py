@@ -333,6 +333,7 @@ def test_new_settings_in_the_panel(monkeypatch):
     args = overlay.parse(["--combo"])
     box = panel.make_panel(args, lambda: None)
     box.show()
+    box.findChild(QtWidgets.QToolButton, "di_group_head").setChecked(True)
     box.findChild(QtWidgets.QCheckBox, "di_port1").setChecked(False)
     assert args.di_ports == [2, 3, 4] and args.ports == [1, 2, 3, 4]
     box.findChild(QtWidgets.QCheckBox, "port2").setChecked(False)

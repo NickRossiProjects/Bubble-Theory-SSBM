@@ -165,8 +165,6 @@ def test_panel_changes_apply_live():
     assert [layer[0] for layer in source.next()[1]] == [(2, 0)]
     find(QtWidgets.QCheckBox, "port2").setChecked(False)
     assert source.next() is None
-    find(QtWidgets.QSpinBox, "delay").setValue(3)
-    assert args.delay == 3
 
 
 @pytest.mark.parametrize("window", [(1600, 900), (800, 800), (730, 600)])
@@ -832,33 +830,41 @@ def test_frame_marks():
 def test_panel_sections_fold():
     from PySide6 import QtWidgets
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    args = overlay.parse([])
-    w = panel.make_panel(args, lambda: None)
+    w = panel.make_panel(overlay.parse(["--display", "both"]), lambda: None)
     w.show()
-    moves_head = w.findChild(QtWidgets.QToolButton, "movelist_head")
-    assert moves_head.isChecked() and w.findChild(QtWidgets.QWidget, "move_aerials").isVisible()     # starts open
-    moves_head.setChecked(False)
-    opacities = w.findChild(QtWidgets.QToolButton, "opacities_head")
-    assert opacities.isChecked() and w.findChild(QtWidgets.QSpinBox, "alpha").isVisible()                   # and this one
-    opacities.setChecked(False)
+    head = lambda name: w.findChild(QtWidgets.QToolButton, name + "_head")
+    seen = lambda name: w.findChild(QtWidgets.QWidget, name).isVisible()
+    large = ("bubble_group", "heatmap_group", "counted_group", "di_group", "opacities_group")
+    assert [name for name in large if head(name).isChecked()] == ["heatmap_group", "opacities_group"]
+    assert all(map(seen, large)) and seen("window") and seen("alpha")
+    assert not any(map(seen, ("bubble", "move_aerials", "dash", "di_lines")))
+    head("counted_group").setChecked(True)
+    assert seen("move_aerials") and not seen("dash") and not seen("move_fair")      # Moves is open inside it, Movement Options not
+    height = lambda name: (box := w.findChild(QtWidgets.QWidget, name)).mapTo(w, box.rect().topLeft()).y()
     app.processEvents()
-    closed = w.height()
-    for name, inside in (("opacities", ("alpha", "di_opacity", "range_opacity", "bubble_opacity")), ("sizing", ("show_frame", "scale", "window_width", "auto_shape", "cover")),
-                         ("detail", ("outline_width", "outline_cell", "cell")),
-                         ("movement", ("dash", "shield", "float")),
-                         ("movelist", ("move_aerials", "move_specials"))):
-        body = w.findChild(QtWidgets.QWidget, name)
-        controls = [w.findChild(QtWidgets.QWidget, n) for n in inside]
-        assert all(body.isAncestorOf(c) and not c.isVisible() for c in controls)
-        head = w.findChild(QtWidgets.QToolButton, name + "_head")
-        head.setChecked(True)
-        assert all(c.isVisible() for c in controls) and w.height() >= closed    # may fill the screen
-        head.setChecked(False)
+    assert height("port1") < height("window") < height("region")
+    for name in large:
+        head(name).setChecked(False)
+    app.processEvents()
+    closed, wide = w.height(), w.width()
+    for name, inside in (("bubble_group", "bubble"), ("heatmap_group", "window"), ("counted_group", "move_aerials"),
+                         ("di_group", "di_lines"), ("opacities_group", "alpha")):
+        head(name).setChecked(True)
+        assert seen(inside) and w.height() > closed and w.width() == wide, name    # only the height changes
+        head(name).setChecked(False)
         app.processEvents()
-        assert w.height() <= closed + 2
-    w.findChild(QtWidgets.QDoubleSpinBox, "scale").setValue(1.2)
-    assert args.scale == 1.2
+        assert not seen(inside) and w.height() <= closed + 2
     w.close()
+
+
+def test_what_is_no_longer_in_the_panel_still_works_as_an_option():
+    from PySide6 import QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    args = overlay.parse(["--delay", "3", "--outline-width", "4", "--window-y", "-5"])
+    w = panel.make_panel(args, lambda: None)
+    for name in ("delay", "outline_width", "outline_cell", "cell", "scale", "window_y", "auto_shape", "cover", "detail_head", "sizing_head"):
+        assert w.findChild(QtWidgets.QWidget, name) is None, name
+    assert (args.delay, args.outline_width, args.window_y, args.auto_shape) == (3, 4, -5, True) and app
 
 
 @pytest.mark.parametrize("char", stats.CHARACTERS)
@@ -896,7 +902,7 @@ def test_move_menu():
     box = lambda key: find(QtWidgets.QCheckBox, f"move_{key}")
     assert not box("specials").isChecked() and not box("nair").isChecked()
     assert find(QtWidgets.QCheckBox, "specials") is None            # only one Specials switch
-    find(QtWidgets.QToolButton, "movelist_head").setChecked(True)
+    find(QtWidgets.QToolButton, "counted_group_head").setChecked(True)
     assert box("aerials").isVisible() and not box("fair").isVisible()
     find(QtWidgets.QToolButton, "aerials_head").setChecked(True)
     assert box("fair").isVisible()
@@ -1063,19 +1069,6 @@ def test_every_listed_special_has_data_and_a_toggle(char):
     for chain in specials["ground"] + specials["air"]:
         assert reach.chain_arrays(char, tuple(chain)) is not None, chain
         assert moves.move_key(char, chain) in moves.MOVE_KEYS, chain
-
-
-def test_reset_alignment_button():
-    from PySide6 import QtWidgets
-    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    args = overlay.parse(["--window-height", "90.6", "--window-y", "-5", "--scale", "1.1", "--cover", "window",
-                          "--picture-aspect", "1.5"])
-    window = panel.make_panel(args, lambda: None)
-    window.findChild(QtWidgets.QPushButton, "reset_alignment").click()
-    plain = overlay.parse([])
-    for name in ("window_width", "window_height", "window_x", "window_y", "scale", "stretch", "cover", "auto_shape"):
-        assert getattr(args, name) == getattr(plain, name), name
-    assert overlay.window_rect((100, 200, 800, 600), plain) == (100, 200, 800, 600) and app
 
 
 def test_the_picture_is_found_inside_dolphins_window():
@@ -1289,13 +1282,13 @@ def test_accepts_vanilla_and_training_mode_only():
 def test_menu_choices_are_capitalized_and_still_set_the_option():
     from PySide6 import QtWidgets
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    args = overlay.parse(["--contrast", "bands", "--cover", "screen"])
+    args = overlay.parse(["--contrast", "bands"])
     w = panel.make_panel(args, lambda: None)
     find = lambda name: w.findChild(QtWidgets.QComboBox, name)
-    assert find("contrast").currentText() == "Reaction Time" and find("cover").currentText() == "Screen"
+    assert find("contrast").currentText() == "Reaction Time"
     for name, choices in (("contrast", ("normal", "high", "bands", "border")), ("region", ("all", "gray", "overlap", "exclusion")),
                           ("show", ("fill", "outline", "both")),
-                          ("cover", ("game", "window", "screen")), ("display", ("heatmap", "bubble", "both")),
+                          ("display", ("heatmap", "bubble", "both")),
                           ("bubble", ("habits", "payoff", "style", "time")),):
         box = find(name)
         assert all(word[0].isupper() or word == "or" for i in range(box.count()) for word in box.itemText(i).split())
@@ -1380,7 +1373,7 @@ def test_region_choice_goes_with_the_bubble():
     assert s.overlapping and s.one.bubble and sum(bool(image.size) for _, image, *_ in layers) == 1
     box = panel.make_panel(s.args, lambda: None)
     pick = box.findChild(QtWidgets.QComboBox, "region")
-    assert pick.currentText() == "Show Overlap Only" and pick.parent().objectName() == "heatmap_group"
+    assert pick.currentText() == "Show Overlap Only" and box.findChild(QtWidgets.QGroupBox, "heatmap_group").isAncestorOf(pick)
     pick.setCurrentIndex(0)
     _, layers = s.next()
     assert s.overlapping is None and all(image.size for _, image, *_ in layers)          # both heatmaps are back
@@ -1421,8 +1414,8 @@ def test_where_the_sections_live():
     box = panel.make_panel(overlay.parse(["--display", "bubble"]), lambda: None)
     box.show()
     head = lambda name: box.findChild(QtWidgets.QToolButton, f"{name}_head")
-    assert head("detail").parent().objectName() == head("sizing").parent().objectName() == "picture_group"
-    assert head("detail").isVisible() and head("data_group") is None
+    assert head("opacities_group").text() == "Overlay Opacities" and head("opacities") is None
+    assert head("opacities_group").isVisible() and head("data_group") is None
     assert box.findChild(QtWidgets.QCheckBox, "stun").text() == "Frames of Stun Remaining" and app
 
 
@@ -1932,3 +1925,88 @@ def test_the_gray_of_a_teams_match_stands_out():
         for fill in common.colour_table(7, "normal", hue, alpha)[1:8]:
             for stage, least in (((22, 20, 34), 12), ((90, 84, 110), 40), ((150, 190, 215), 60)):
                 assert np.abs(on(gray, stage) - on(fill, stage)).max() > least, (hue, stage)
+
+
+def test_di_stun_and_combos_is_divided():
+    from PySide6 import QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    args = overlay.parse([])
+    w = panel.make_panel(args, lambda: None)
+    w.show()
+    find = lambda name: w.findChild(QtWidgets.QWidget, name)
+    shown = lambda: {n for n in ("di_none", "combo_note", "trail_keep", "trail_range", "trail_alone")
+                     if find(n).isVisible()}
+    find("di_group_head").setChecked(True)
+    find("trail").setChecked(True)
+    app.processEvents()
+    order = ["di_port1", "di_range", "di_lines", "di_none", "di_step", "stun", "combo", "trail"]
+    assert sorted(order, key=lambda n: find(n).mapTo(w, find(n).rect().topLeft()).y()) == order
+    find("trail").setChecked(False)
+    assert [d.text() for d in w.findChildren(QtWidgets.QLabel, "divider")] == ["DI", "Stun", "True Combos"]
+    app.processEvents()
+    wide = w.width()
+    for name, more in (("di_lines", {"di_none"}), ("di_range", set()), ("combo", {"combo_note"}),
+                       ("trail", {"di_none", "trail_keep", "trail_range", "trail_alone"})):   # what each one needs
+        assert not shown()
+        find(name).setChecked(True)
+        app.processEvents()
+        assert getattr(args, name) and shown() == more and w.width() == wide
+        find(name).setChecked(False)
+    w.close()
+
+
+def test_scrolling_over_a_setting_scrolls_the_settings():
+    from PySide6 import QtCore, QtTest, QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    args = overlay.parse([])
+    w = panel.make_panel(args, lambda: None)
+    w.show()
+    w.resize(w.width(), 300)
+    app.processEvents()
+    bar, before = w.findChild(QtWidgets.QScrollArea).verticalScrollBar(), dict(vars(args))
+    def scroll(box):
+        spot = w.mapFromGlobal(box.mapToGlobal(QtCore.QPointF(box.rect().center())))
+        QtTest.QTest.wheelEvent(w.windowHandle(), spot, QtCore.QPoint(0, -120))      # to the window, as the system does
+        app.processEvents()
+    for box in (*w.findChildren(panel.Dropdown), *w.findChildren(panel.Number)):
+        if not box.isVisible():
+            continue
+        bar.setValue(0)
+        if box.objectName() != "preset":
+            w.findChild(QtWidgets.QScrollArea).ensureWidgetVisible(box)
+        app.processEvents()
+        box.setFocus()
+        value = lambda: box.value() if isinstance(box, panel.Number) else box.currentIndex()
+        now, was = value(), bar.value()
+        scroll(box)
+        assert value() == now, box.objectName()
+        assert bar.value() > was or was == bar.maximum() or box.objectName() == "preset"                 # that one is above what scrolls
+    assert vars(args) == before
+    w.findChild(QtWidgets.QComboBox, "region").setCurrentIndex(1)                # choosing still works
+    assert args.region == "gray"
+    w.close()
+
+
+def test_every_dropdown_and_number_ignores_the_wheel():
+    from PySide6 import QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    w = panel.make_panel(overlay.parse([]), lambda: None)
+    boxes = w.findChildren(QtWidgets.QComboBox) + w.findChildren(QtWidgets.QAbstractSpinBox)
+    assert len(boxes) > 15 and all(isinstance(box, panel.Still) for box in boxes) and app
+
+
+@pytest.mark.parametrize("hitlag", [5.0, 0.0])
+def test_the_full_di_range_works_without_the_lines(hitlag):
+    both = overlay.Source(launched(hitlag), overlay.parse(["--di-lines", "--di-range", "--delay", "0"]))
+    alone = overlay.Source(launched(hitlag), overlay.parse(["--di-range", "--delay", "0"]))
+    both.next(), alone.next()
+    shape = lambda source: [(area.safe, area.ko, still, up) for area, still, up in source.areas]
+    assert str(shape(alone)) == str(shape(both)) and bool(alone.areas) == (hitlag > 0)
+    assert both.lines or hitlag == 0
+    assert not alone.lines and not alone.marks and not alone.plains
+    alone.args.di_ports = []                                       # its ports are those of the lines
+    alone.next()
+    assert not alone.areas
+    alone.args.di_range = False
+    alone.next()
+    assert not alone.areas

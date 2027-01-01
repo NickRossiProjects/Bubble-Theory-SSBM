@@ -1,7 +1,18 @@
 # Changelog
 
-Versions are v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
+- **v1.0** The first full release, with everything up to v33.103. Numbering starts again here: v1.0 is newer than every v33.
 
+## Before v1.0
+
+Versions were v33 (the heatmap this is based on, from the `v33` branch) followed by the revision number.
+
+- **v33.103** *Picture* is now *Overlay Opacities*, without a part of its own inside. The ports come first under *Heatmap*.
+- **v33.102** Under *DI*: the ports first, then the full range, the lines, and *Mark Every* last.
+- **v33.101** *Show Full DI Range* works by itself, without the DI lines. Scrolling over a number no longer changes it.
+- **v33.100** *DI, Stun and Combos* is divided into DI, Stun and True Combos. What depends on a setting is set in below it, and
+  only there while that is on. Scrolling over a dropdown no longer changes it.
+- **v33.99** Every large part of the settings folds away. Heatmap and Picture start open. Delay, Outline and Pixel Size, and
+  Window and Scaling are no longer in the settings, and remain as command-line options.
 - **v33.98** Now under the MIT License. The program is the same as v33.97.
 - **v33.97** The gray of *Show All, Gray Overlap* is darker, so that it stands out from light blue and yellow-green.
 - **v33.96** The gray of *Show All, Gray Overlap* no longer trails behind when someone moves.

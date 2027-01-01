@@ -26,7 +26,8 @@ quits the overlay.
 
 **Presets** keep your settings. Set things up as you like, press **Save** at the top and give it a name. Choose it under
 **Preset** to go back to it; the one you chose last is used again next time. **Default** is always the original settings.
-Presets leave out **Delay** and **Window and Scaling**, so switching never moves the overlay.
+
+Click a heading in the settings to open or close that part. **Heatmap** and **Overlay Opacities** start open.
 
 **Display** at the top chooses between the reach heatmap, the player bubble, or both.
 
@@ -74,7 +75,7 @@ small stick shows the DI they used: *DI 100%* bent the launch as far as possible
 
 ### Full DI range
 
-**Show Full DI Range** fills in everywhere DI could take them. It needs the DI lines to be on.
+**Show Full DI Range** fills in everywhere DI could take them, with or without the DI lines.
 
 - **Gray:** they survive.
 - **Red:** they are KO'd.
@@ -196,12 +197,12 @@ bubbles at once.
 
 | Problem | Try |
 |---|---|
-| The overlay does not line up with the game, even when paused | **Picture > Window and Scaling > Reset Alignment** |
-| It runs ahead of moving characters | raise **Delay** by 1 |
-| It trails behind moving characters | lower **Delay** by 1 |
+| The overlay does not line up with the game, even when paused | restart Bubble Theory. It finds the game picture by itself. The `--window-y`, `--scale` and similar [options](#more-detail) can correct it by hand |
+| It runs ahead of moving characters | start it with `--delay 2` (usually 1), see [options](#more-detail) |
+| It trails behind moving characters | start it with `--delay 0` |
 | The heatmap is choppy | lower **Frames Ahead**, or untick a port |
 | The edge is hard to see | set **Contrast** to *Border-High*, or raise the heatmap under **Overlay Opacities** |
-| Something covers too much of the game | lower it under **Picture > Overlay Opacities**. The heatmap, DI lines, full DI range and player bubble each have their own. They start at 70% (heatmap and bubble) and 90% (DI lines and range) |
+| Something covers too much of the game | lower it under **Overlay Opacities**. The heatmap, DI lines, full DI range and player bubble each have their own. They start at 70% (heatmap and bubble) and 90% (DI lines and range) |
 | No separate rings for a matchup | press **Analyze Replays** again. It takes 10 games against that character |
 | Nothing is drawn | check that you are not online, and that Dolphin is not in exclusive fullscreen |
 
@@ -271,8 +272,11 @@ With Python 3.12 installed, run `run.bat`. The first run installs what it needs 
 
     .\run.bat --help                      every option
     .\run.bat --window 12 --ports 1       starting values for the settings
+    .\run.bat --delay 2 --outline-width 2 timing, and a thicker edge
     .\run.bat --check                     print what it reads from the game
     .\run.bat --check-hitboxes            compare each move used with the game's own hitboxes
+
+The Windows program takes the same options: `"Bubble Theory.exe" --delay 2`, also at the end of a shortcut's **Target**.
 
 `--check-hitboxes` writes `hitbox-check.txt` and `checked-moves.json` in `.bubble-theory` in your user folder.
 

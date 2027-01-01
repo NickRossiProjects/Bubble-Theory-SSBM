@@ -14,6 +14,25 @@ LABELS = {"dash": "Dash", "wavedash": "Wavedash", "shorthop": "Short Hop",
           "float": "Peach Float"}
 
 
+class Still:
+    """Scrolling over it scrolls the settings, and does not change it."""
+
+    def wheelEvent(self, event):
+        event.ignore()
+
+
+class Dropdown(Still, QtWidgets.QComboBox):
+    pass
+
+
+class Number(Still, QtWidgets.QSpinBox):
+    pass
+
+
+class Decimal(Still, QtWidgets.QDoubleSpinBox):
+    pass
+
+
 def make_panel(args, on_close, tool=None):
     """Every control writes straight into `args`; the overlay reads it on its next tick.
 
@@ -64,9 +83,9 @@ def preset_bar(panel, args, refill):
     row = QtWidgets.QHBoxLayout(bar)
     row.setContentsMargins(11, 9, 11, 4)
     row.addWidget(QtWidgets.QLabel("Preset"))
-    box = QtWidgets.QComboBox()
+    box = Dropdown()
     box.setObjectName("preset")
-    box.setToolTip("Everything but Delay and Window and Scaling. The one chosen here is used again next time")
+    box.setToolTip("All the settings below. The one chosen here is used again next time")
     row.addWidget(box, 1)
     save, delete = QtWidgets.QPushButton("Save"), QtWidgets.QPushButton("Delete")
     for button, name in ((save, "preset_save"), (delete, "preset_delete")):
@@ -135,7 +154,7 @@ def fill(panel, scroll, args):
             inner.activate()
         column.invalidate()
         column.activate()
-        size = content.sizeHint()
+        size = content.sizeHint().expandedTo(QtCore.QSize(max(widest(), everything), 0))      # as wide with less to see
         if not panel.fits:
             content.resize(scroll.viewport().width(), max(size.height(), scroll.viewport().height()))
             return
@@ -143,18 +162,42 @@ def fill(panel, scroll, args):
         wide = size.width() + scroll.verticalScrollBar().sizeHint().width()
         panel.resize(max(wide, 340), min(size.height() + panel.findChild(QtWidgets.QWidget, "preset_bar").sizeHint().height(), screen.height() - 60))
 
-    def group(title, name, into=None):
+    bodies, everything = [], 0                     # how wide it is with every setting there
+
+    def widest():
+        sides = column.contentsMargins().left() + column.contentsMargins().right() + 2
+        edge = lambda frame: frame.minimumSizeHint().width() - frame.layout().minimumSize().width()
+        return max((edge(body.parentWidget()) + 2 * body.parentWidget().layout().contentsMargins().left()
+                    + body.sizeHint().width() for body in bodies), default=0) + sides
+
+    def part(title, name):
+        """One of the large parts of the settings: a frame with a heading that folds it away."""
+        frame = QtWidgets.QGroupBox()
+        frame.setObjectName(name)
+        rows = QtWidgets.QVBoxLayout(frame)
+        rows.setContentsMargins(6, 4, 6, 4)
+        head, body = foldable(title, name)
+        large = head.font()
+        large.setBold(True)
+        head.setFont(large)
+        head.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)      # all of it can be clicked
+        rows.addWidget(head)
+        rows.addWidget(body)
+        column.addWidget(frame)
+        bodies.append(body)
+        inside = QtWidgets.QFormLayout(body)
+        inside.setContentsMargins(6, 2, 6, 6)
+        return inside
+
+    def group(title, name, into):
         """A titled frame for settings that belong together; returns the layout for its rows."""
         frame = QtWidgets.QGroupBox(title)
         frame.setObjectName(name)
-        inside = QtWidgets.QFormLayout(frame)
-        column.addWidget(frame) if into is None else into.addRow(frame)
-        return inside
+        into.addRow(frame)
+        return QtWidgets.QFormLayout(frame)
 
     def number(label, name, low, high, step=1, form=None):
-        box = QtWidgets.QDoubleSpinBox() if isinstance(step, float) else QtWidgets.QSpinBox()
-        if name == "picture_aspect":
-            box.setDecimals(3)
+        box = Decimal() if isinstance(step, float) else Number()
         box.setRange(low, high)
         box.setSingleStep(step)
         box.setValue(getattr(args, name))
@@ -163,8 +206,8 @@ def fill(panel, scroll, args):
         box.setObjectName(name)
         form.addRow(label, box)
 
-    def section(title, name, layout, form):
-        """A heading that folds its settings away; closed to begin with."""
+    def foldable(title, name):
+        """A heading and what it folds away; closed to begin with."""
         head = QtWidgets.QToolButton()
         head.setObjectName(f"{name}_head")
         head.setText(title)
@@ -173,9 +216,7 @@ def fill(panel, scroll, args):
         head.setArrowType(QtCore.Qt.RightArrow)
         head.setAutoRaise(True)
         body = QtWidgets.QWidget()
-        body.setObjectName(name)
-        inside = layout(body)
-        inside.setContentsMargins(18, 0, 0, 0)
+        body.setObjectName(f"{name}_body" if name.endswith("_group") else name)
         body.setVisible(False)
 
         def unfold(on):
@@ -184,12 +225,19 @@ def fill(panel, scroll, args):
             fit_height()                           # shrink back when folded
 
         head.toggled.connect(unfold)
+        return head, body
+
+    def section(title, name, layout, form):
+        """A part of a part, which folds away too."""
+        head, body = foldable(title, name)
+        inside = layout(body)
+        inside.setContentsMargins(18, 0, 0, 0)
         form.addRow(head)
         form.addRow(body)
         return inside
 
     def choice(label, name, options, form):
-        box = QtWidgets.QComboBox()
+        box = Dropdown()
         box.setObjectName(name)
         for text, value in options:
             box.addItem(text, value)
@@ -203,7 +251,7 @@ def fill(panel, scroll, args):
                                   ("Both", "both")), top)
 
     # -- player bubble ---------------------------------------------------------
-    ring = group("Player Bubble", "bubble_group")
+    ring = part("Player Bubble", "bubble_group")
     choice("Shows", "bubble", (("Spacing Habits", "habits"), ("Where Attacks Pay Off", "payoff"), ("Play Style", "style"), ("Reaction Time", "time")), ring)
     matchups = QtWidgets.QCheckBox("Separate Rings for Each Matchup")
     matchups.setObjectName("matchups")
@@ -236,8 +284,7 @@ def fill(panel, scroll, args):
     ring.addRow(reading)
 
     # -- heatmap ---------------------------------------------------------------
-    heat = group("Heatmap", "heatmap_group")
-    number("Frames Ahead", "window", 1, 60, form=heat)
+    heat = part("Heatmap", "heatmap_group")
 
     def port_ticks(name, prefix, form, label="Ports"):
         """One tick box per port, kept in a setting that lists the ticked ones."""
@@ -256,6 +303,7 @@ def fill(panel, scroll, args):
         form.addRow(label, row)
 
     port_ticks("ports", "port", heat)
+    number("Frames Ahead", "window", 1, 60, form=heat)
 
     choice("Reach", "region", (("Show All", "all"), ("Show All, Gray Overlap", "gray"),
                                ("Show Overlap Only", "overlap"),
@@ -293,70 +341,80 @@ def fill(panel, scroll, args):
 
 
     # -- what counts as reach, for the heatmap and the reaction time bubble ------
-    counted = group("Moves Counted", "counted_group")
+    counted = part("Moves Counted", "counted_group")
 
     # -- DI, stun and combos ------------------------------------------------------
-    di_group = group("DI, Stun and Combos", "di_group")
+    di_group = part("DI, Stun and Combos", "di_group")
 
-    lines = QtWidgets.QCheckBox("Show DI Lines in Hitstun")
-    lines.setObjectName("di_lines")
-    lines.setChecked(args.di_lines)
-    lines.toggled.connect(lambda v: setattr(args, "di_lines", v))
-    di_group.addRow(lines)
-    port_ticks("di_ports", "di_port", di_group, "DI Ports")
-    full = QtWidgets.QCheckBox("Show Full DI Range")
-    full.setObjectName("di_range")
-    full.setToolTip("Everywhere DI could take them, until the stun is over. Red where it would KO")
-    full.setChecked(args.di_range)
-    full.toggled.connect(lambda v: setattr(args, "di_range", v))
-    di_group.addRow(full)
-    plain = QtWidgets.QCheckBox("Show Trajectory for No DI")
-    plain.setObjectName("di_none")
-    plain.setToolTip("Where the hit would send them without DI, in hitlag, in flight and in true combos")
-    plain.setChecked(args.di_none)
-    plain.toggled.connect(lambda v: setattr(args, "di_none", v))
-    di_group.addRow(plain)
+    def divider(title, form):
+        """A line across with the name of what comes below it."""
+        row = QtWidgets.QHBoxLayout()
+        row.setContentsMargins(0, 8 if form.rowCount() else 0, 0, 0)
+        name = QtWidgets.QLabel(title)
+        name.setObjectName("divider")
+        bold = name.font()
+        bold.setBold(True)
+        name.setFont(bold)
+        line = QtWidgets.QFrame()
+        line.setFrameShape(QtWidgets.QFrame.HLine)
+        line.setFrameShadow(QtWidgets.QFrame.Sunken)
+        row.addWidget(name)
+        row.addWidget(line, 1)
+        form.addRow(row)
+
+    def tick(text, name, form, tip=""):
+        box = QtWidgets.QCheckBox(text)
+        box.setObjectName(name)
+        box.setToolTip(tip)
+        box.setChecked(getattr(args, name))
+        box.toggled.connect(lambda v: setattr(args, name, v))
+        form.addRow(box)
+
+    def details(name, form):
+        """Set in, for what belongs to the setting above it."""
+        body = QtWidgets.QWidget()
+        body.setObjectName(name)
+        inside = QtWidgets.QFormLayout(body)
+        inside.setContentsMargins(20, 0, 0, 0)
+        form.addRow(body)
+        return body, inside
+
+    divider("DI", di_group)
+    port_ticks("di_ports", "di_port", di_group, "DI Ports")                # for the lines and the range
+    tick("Show Full DI Range", "di_range", di_group, "Everywhere DI could take them, until the stun is over. Red where it would KO")
+    tick("Show DI Lines in Hitstun", "di_lines", di_group)
+    di_more, di_rows = details("di_more", di_group)
+    tick("Show Trajectory for No DI", "di_none", di_rows,
+         "Where the hit would send them without DI, in hitlag, in flight and in true combos")
     number("Mark Every (Frames)", "di_step", 0, 60, form=di_group)
 
-    for name, text in (("stun", "Frames of Stun Remaining"), ("combo", "Can a Follow-Up Hit in Time?")):
-        tick = QtWidgets.QCheckBox(text)
-        tick.setObjectName(name)
-        tick.setChecked(getattr(args, name))
-        tick.toggled.connect(lambda v, name=name: setattr(args, name, v))
-        di_group.addRow(tick)
+    divider("Stun", di_group)
+    tick("Frames of Stun Remaining", "stun", di_group)
+    tick("Can a Follow-Up Hit in Time?", "combo", di_group)
+    combo_more, combo_rows = details("combo_more", di_group)
     note = QtWidgets.QLabel("Follow-ups consider the moves ticked in Moves Counted.")
     note.setObjectName("combo_note")
     note.setWordWrap(True)
-    di_group.addRow(note)
+    combo_rows.addRow(note)
 
-    tick = QtWidgets.QCheckBox("Leave True Combos on Screen")
-    tick.setObjectName("trail")
-    tick.setChecked(args.trail)
-    tick.toggled.connect(lambda v: setattr(args, "trail", v))
-    di_group.addRow(tick)
-    number("Keep For (Seconds)", "trail_keep", 0.0, 600.0, 0.5, form=di_group)
+    divider("True Combos", di_group)
+    tick("Leave True Combos on Screen", "trail", di_group)
+    trail_more, trail_rows = details("trail_more", di_group)
+    number("Keep For (Seconds)", "trail_keep", 0.0, 600.0, 0.5, form=trail_rows)
     keep = content.findChild(QtWidgets.QDoubleSpinBox, "trail_keep")
     keep.setDecimals(1)
     keep.setSpecialValueText("Until Next")
-    extras = []
-    for name, text in (("trail_range", "Keep the Full DI Range Too"),
-                       ("trail_alone", "Hide the Heatmap While a Combo Is Shown")):
-        tick = QtWidgets.QCheckBox(text)
-        tick.setObjectName(name)
-        tick.setChecked(getattr(args, name))
-        tick.toggled.connect(lambda v, name=name: setattr(args, name, v))
-        di_group.addRow(tick)
-        extras.append(tick)
+    tick("Keep the Full DI Range Too", "trail_range", trail_rows)
+    tick("Hide the Heatmap While a Combo Is Shown", "trail_alone", trail_rows)
 
-    # -- picture -----------------------------------------------------------------
-    picture = group("Picture", "picture_group")
-    clear = section("Overlay Opacities", "opacities", QtWidgets.QFormLayout, picture)
+    # -- opacities ---------------------------------------------------------------
+    clear = part("Overlay Opacities", "opacities_group")
     for label, name, most, tip in (
             ("Heatmap", "alpha", 200, ""),
             ("DI Lines", "di_opacity", 100, "Also true combos"),
             ("Full DI Range", "range_opacity", 200, ""),
             ("Player Bubble", "bubble_opacity", 200, "")):
-        box = QtWidgets.QSpinBox()
+        box = Number()
         box.setObjectName(name)
         box.setRange(0, most)
         box.setSingleStep(10)
@@ -367,57 +425,6 @@ def fill(panel, scroll, args):
         box.setValue(round(getattr(args, name) / unit))
         box.valueChanged.connect(lambda v, name=name, unit=unit: setattr(args, name, round(v * unit)))
         clear.addRow(label, box)
-    number("Delay (Frames)", "delay", 0, 10, form=picture)
-    detail = section("Outline and Pixel Size", "detail", QtWidgets.QFormLayout, picture)
-    number("Outline Width", "outline_width", 1, 12, form=detail)
-    number("Outline Pixel Size", "outline_cell", 0.1, 3.0, 0.05, form=detail)
-    number("Pixel Size", "cell", 0.15, 3.0, 0.05, form=detail)
-    sizing = section("Window and Scaling", "sizing", QtWidgets.QFormLayout, picture)
-    auto = QtWidgets.QCheckBox("Detect Picture Shape")
-    auto.setObjectName("auto_shape")
-    auto.setChecked(args.auto_shape)
-    sizing.addRow(auto)
-    number("Picture Aspect", "picture_aspect", 1.0, 2.4, 0.001, form=sizing)
-    aspect = panel.findChild(QtWidgets.QDoubleSpinBox, "picture_aspect")
-    aspect.setDecimals(3)
-    aspect.setValue(args.picture_aspect)
-
-    def toggle_auto(on):
-        args.auto_shape = on
-        aspect.setEnabled(not on)
-        if not on:
-            aspect.setValue(args.picture_aspect)   # start from what was detected
-
-    aspect.setEnabled(not args.auto_shape)
-    auto.toggled.connect(toggle_auto)
-
-    choice("Overlay Covers", "cover", (("Game", "game"), ("Dolphin Window", "window"), ("Screen", "screen")), sizing)
-    number("Window Width (%)", "window_width", 25.0, 300.0, 0.5, form=sizing)
-    number("Window Height (%)", "window_height", 25.0, 300.0, 0.5, form=sizing)
-    number("Window Right (px)", "window_x", -4000, 4000, form=sizing)
-    number("Window Down (px)", "window_y", -4000, 4000, form=sizing)
-    number("Drawing Scale", "scale", 0.3, 3.0, 0.01, form=sizing)
-    number("Drawing Stretch", "stretch", 0.3, 3.0, 0.01, form=sizing)
-    number("Drawing Right (%)", "shift_x", -100.0, 100.0, 0.5, form=sizing)
-    number("Drawing Down (%)", "shift_y", -100.0, 100.0, 0.5, form=sizing)
-    reset = QtWidgets.QPushButton("Reset Alignment")
-    reset.setObjectName("reset_alignment")
-    reset.setToolTip("Follows the game picture by itself again")
-
-    def reset_alignment():
-        for name, value in (("window_width", 100), ("window_height", 100), ("window_x", 0), ("window_y", 0),
-                            ("scale", 1), ("stretch", 1), ("shift_x", 0), ("shift_y", 0)):
-            panel.findChild(QtWidgets.QAbstractSpinBox, name).setValue(value)
-        panel.findChild(QtWidgets.QComboBox, "cover").setCurrentIndex(0)
-        auto.setChecked(True)
-
-    reset.clicked.connect(lambda _=False: reset_alignment())
-    sizing.addRow(reset)
-    frame = QtWidgets.QCheckBox("Show Alignment Frame")
-    frame.setObjectName("show_frame")
-    frame.setChecked(args.show_frame)
-    frame.toggled.connect(lambda v: setattr(args, "show_frame", v))
-    sizing.addRow(frame)
 
     off = set(reach.OPTIONS) if "all" in args.disable else set(args.disable)
     skipped = set(args.disable_moves)
@@ -501,7 +508,7 @@ def fill(panel, scroll, args):
 
     column.addStretch()
     content.show()
-    for name in ("movelist_head", "opacities_head"):         # these start open
+    for name in ("heatmap_group_head", "opacities_group_head", "movelist_head"):         # these start open
         panel.findChild(QtWidgets.QToolButton, name).setChecked(True)
 
     def show_relevant(*_):
@@ -511,9 +518,9 @@ def fill(panel, scroll, args):
         named(QtWidgets.QGroupBox, "bubble_group").setVisible(bubbles)
         named(QtWidgets.QGroupBox, "heatmap_group").setVisible(args.display != "bubble")
         named(QtWidgets.QGroupBox, "counted_group").setVisible(args.display != "bubble" or timed or args.combo)
-        di_group.setRowVisible(note, args.combo)
-        for row in (keep, *extras):
-            di_group.setRowVisible(row, args.trail)
+        di_group.setRowVisible(di_more, args.di_lines or args.trail)
+        di_group.setRowVisible(combo_more, args.combo)
+        di_group.setRowVisible(trail_more, args.trail)
         ring.setRowVisible(matchups, args.bubble in ("habits", "payoff"))
         ring.setRowVisible(radius, args.bubble in ("habits", "time"))
         second.parentWidget().setVisible(args.bubble != "payoff")      # two sets of the same colours would only mix
@@ -537,8 +544,9 @@ def fill(panel, scroll, args):
 
     for name in ("display", "bubble", "contrast"):
         content.findChild(QtWidgets.QComboBox, name).currentIndexChanged.connect(show_relevant)
-    for name in ("combo", "trail"):
+    for name in ("di_lines", "di_range", "combo", "trail"):
         content.findChild(QtWidgets.QCheckBox, name).toggled.connect(show_relevant)
     for name in ("me", "second", "window", "react", "react_first", "heat_react", "heat_react_first"):
         content.findChild(QtWidgets.QSpinBox, name).valueChanged.connect(show_relevant)
+    everything = widest()                          # before any are left out
     show_relevant()

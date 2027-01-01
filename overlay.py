@@ -539,7 +539,7 @@ class Source:
         # The bubble needs both players, so the port ticks only choose whose heatmap is drawn.
         shown = set(self.args.ports)
         a = self.args
-        flying = set(a.di_ports) if a.di_lines else set()
+        flying = set(a.di_ports) if a.di_lines or a.di_range else set()
         only_ticked = a.display == "heatmap" and not (a.stun or a.combo or a.trail)
         for port in sorted(shown | flying if only_ticked else {1, 2, 3, 4}):
             p = g.player(port)
@@ -633,7 +633,7 @@ class Source:
         """
         out, plains, a = [], [], self.args
         keep = a.trail and a.trail_range
-        if not a.di_lines and not keep:
+        if not (a.di_lines or a.di_range or keep):
             return out, plains
         for port in set(self.hits) - set(launches):
             del self.hits[port]                            # they can act again
@@ -644,20 +644,20 @@ class Source:
                 self.hits.pop(port, None)
             elif launch.hitlag > 0:
                 self.hits[port] = launch, count, None
-                if a.di_lines and port in a.di_ports and a.di_range:
+                if a.di_range and port in a.di_ports:
                     out.append((di.area(launch), True, self.lifts[port]))
             elif port in self.hits:
                 hit, since, area = self.hits[port]
                 if not 0 <= count - since <= hit.hitstun + 5:      # the replay jumped
                     del self.hits[port]
                     continue
-                if area is None and (a.di_lines and a.di_range or keep):
+                if area is None and (a.di_range or keep):
                     area = di.area(di.released(hit))
                     self.hits[port] = hit, since, area
                 victim = self.trail.victims.get((port, 0))
                 if keep and victim and victim.combo and victim.combo.hits and victim.combo.hits[-1].area is None:
                     victim.combo.hits[-1].area = area
-                if a.di_lines and port in a.di_ports and a.di_range:
+                if a.di_range and port in a.di_ports:
                     out.append((area, False, self.lifts[port]))
                 if a.di_lines and port in a.di_ports and a.di_none:
                     plains.append((port, *di.trace(hit, hit.kbx, hit.kby), self.lifts[port]))

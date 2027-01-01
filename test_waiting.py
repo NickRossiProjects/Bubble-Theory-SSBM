@@ -102,9 +102,9 @@ def test_stays_open_between_games(monkeypatch):
             window = settings()
             windows.append(window)
             spots.append((window.pos().x(), window.pos().y(), window.isVisible(), window.windowTitle(),
-                          window.findChild(QtWidgets.QToolButton, "sizing_head").isChecked()))
+                          window.findChild(QtWidgets.QToolButton, "di_group_head").isChecked()))
             window.move(123, 45)                                             # put aside, with a section opened
-            window.findChild(QtWidgets.QToolButton, "sizing_head").setChecked(True)
+            window.findChild(QtWidgets.QToolButton, "di_group_head").setChecked(True)
         QtCore.QTimer.singleShot(100, look)
         if len(games) < 3:
             def leave():

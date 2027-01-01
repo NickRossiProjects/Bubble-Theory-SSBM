@@ -199,6 +199,7 @@ def test_panel(monkeypatch):
     args = overlay.parse([])
     box = panel.make_panel(args, lambda: None)
     box.show()
+    box.findChild(QtWidgets.QToolButton, "di_group_head").setChecked(True)
     keep = box.findChild(QtWidgets.QDoubleSpinBox, "trail_keep")
     assert not args.trail and not keep.isVisible() and keep.value() == args.trail_keep == 1
     box.findChild(QtWidgets.QCheckBox, "trail").setChecked(True)
@@ -382,8 +383,9 @@ def test_extra_settings_in_the_panel(monkeypatch):
     args = overlay.parse([])
     box = panel.make_panel(args, lambda: None)
     box.show()
+    box.findChild(QtWidgets.QToolButton, "di_group_head").setChecked(True)
     ticks = [box.findChild(QtWidgets.QCheckBox, name) for name in ("trail_alone", "di_none", "trail_range")]
-    assert not any(t.isChecked() for t in ticks) and [t.isVisible() for t in ticks] == [False, True, False]
+    assert not any(t.isChecked() for t in ticks) and not any(t.isVisible() for t in ticks)
     box.findChild(QtWidgets.QCheckBox, "trail").setChecked(True)
     for t in ticks:
         assert t.isVisible()

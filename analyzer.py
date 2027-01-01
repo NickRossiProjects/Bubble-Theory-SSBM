@@ -106,7 +106,8 @@ class Window(QtWidgets.QWidget):
         line.addWidget(self.folder)
         line.addWidget(browse)
         rows.addRow("Replay Folder", line)
-        self.who = QtWidgets.QComboBox()
+        import panel                               # not for the processes that read the replays
+        self.who = panel.Dropdown()
         for text, value in (("Me", "me"), ("Connect Code", "code"), ("Character and Color", "look")):
             self.who.addItem(text, value)
         self.name = QtWidgets.QLineEdit()

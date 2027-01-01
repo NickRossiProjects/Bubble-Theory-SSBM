@@ -100,9 +100,9 @@ def add_arguments(ap):
     ap.add_argument("--di-lines", action="store_true",
                     help="draw the predicted path of characters in hitstun (also while paused)")
     ap.add_argument("--di-ports", type=int, nargs="+", choices=(1, 2, 3, 4), default=[1, 2, 3, 4],
-                    help="whose DI lines to draw (default: all)")
+                    help="whose DI lines and range to draw (default: all)")
     ap.add_argument("--di-range", action="store_true",
-                    help="with --di-lines: also show everywhere that DI could take them")
+                    help="show everywhere that DI could take them, with or without --di-lines")
     ap.add_argument("--di-step", type=int, default=5,
                     help="mark and number DI lines every this many frames of flight, 0 for none")
     ap.add_argument("--disable-moves", nargs="+", default=[], metavar="MOVE",

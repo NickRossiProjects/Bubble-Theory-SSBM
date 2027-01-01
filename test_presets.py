@@ -43,7 +43,7 @@ def test_save_switch_and_delete_in_the_window(app, monkeypatch):
     find(QtWidgets.QCheckBox, "port2").setChecked(False)
     find(QtWidgets.QCheckBox, "move_jab").setChecked(False)
     find(QtWidgets.QSpinBox, "alpha").setValue(150)
-    find(QtWidgets.QSpinBox, "delay").setValue(3)
+    args.delay = 3
     lab = presets.current(args)
     find(QtWidgets.QPushButton, "preset_save").click()                        # Combo Lab
     find(QtWidgets.QSpinBox, "window").setValue(9)
@@ -52,11 +52,11 @@ def test_save_switch_and_delete_in_the_window(app, monkeypatch):
     assert list(presets.read()["presets"]) == ["Combo Lab"] and len(told) == 1 and asked[:2] == ["", "Combo Lab"]
     assert presets.read()["presets"]["Combo Lab"] == {**lab, "window": 9}
 
-    find(QtWidgets.QToolButton, "opacities_head").setChecked(False)
+    find(QtWidgets.QToolButton, "opacities_group_head").setChecked(False)
     choose(find, "Default")
     assert presets.current(args) == args.usual and args.delay == 3            # the delay is not part of it
     assert find(QtWidgets.QSpinBox, "window").value() == 7 and find(QtWidgets.QCheckBox, "port2").isChecked()
-    assert find(QtWidgets.QSpinBox, "delay").value() == 3 and not find(QtWidgets.QToolButton, "opacities_head").isChecked()
+    assert not find(QtWidgets.QToolButton, "opacities_group_head").isChecked()
     assert not find(QtWidgets.QPushButton, "preset_delete").isEnabled()
     find(QtWidgets.QPushButton, "preset_save").click()                        # Neutral, as by default
     choose(find, "Combo Lab")
@@ -130,7 +130,8 @@ def test_a_preset_leaves_the_window_as_it_was(app):
     window, find = window_of(args)
     window.show()
     tall = window.height()
-    find(QtWidgets.QToolButton, "detail_head").setChecked(True)
+    for name in ("counted_group_head", "di_group_head", "bubble_group_head"):
+        find(QtWidgets.QToolButton, name).setChecked(True)
     window.resize(420, 500)
     app.processEvents()
     bar, box = window.findChild(QtWidgets.QScrollArea).verticalScrollBar(), find(QtWidgets.QComboBox, "preset")
@@ -140,6 +141,6 @@ def test_a_preset_leaves_the_window_as_it_was(app):
         box.activated.emit(box.currentIndex())
         app.processEvents()
         assert (window.width(), window.height(), bar.value()) == (420, 500, 90)
-        assert find(QtWidgets.QToolButton, "detail_head").isChecked()
+        assert find(QtWidgets.QToolButton, "counted_group_head").isChecked()
     find(QtWidgets.QToolButton, "movelist_head").setChecked(False)          # folding still fits it to the settings
     assert window.height() > 500 and tall

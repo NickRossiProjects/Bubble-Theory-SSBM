@@ -1,5 +1,5 @@
 # Builds the standalone Windows program. A push to the "standalone" branch only tests the build;
-# a version tag such as v33.26, pushed or made with a new release on GitHub, also publishes it.
+# a version tag such as v1.0, pushed or made with a new release on GitHub, also publishes it.
 name: Standalone program
 on:
   push:
@@ -98,7 +98,10 @@ jobs:
           } > notes.md
           # Making the release on GitHub's website creates the tag, so it may be there already.
           if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release edit "$TAG" --notes-file notes.md
+            # What was written there stays, above this. Not twice, when this runs again.
+            gh release view "$TAG" --json body --jq .body | sed '/^A standalone Windows program\./,$d' > written.md
+            { cat written.md; echo; cat notes.md; } > all.md
+            gh release edit "$TAG" --notes-file all.md
           else
             gh release create "$TAG" --verify-tag --prerelease --title "Bubble Theory $TAG" --notes-file notes.md
           fi
