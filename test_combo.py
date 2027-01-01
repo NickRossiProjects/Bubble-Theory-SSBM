@@ -275,7 +275,7 @@ def test_looking_a_short_way_first_changes_nothing(monkeypatch):
 def test_the_check_never_holds_up_the_heatmap(monkeypatch):
     import threading
     s = stunned(monkeypatch, "--stun", "--combo")
-    s.pool = s.checker = None
+    s.pool = s.checker = s.lister = None
     s.close()
     s = overlay.Source(s.game, s.args, background=True)
     gate = threading.Event()
@@ -355,3 +355,91 @@ def test_no_attack_under_way_slips_past_the_ticks():
                 assert moves.move_key(char, (action.value,)) in moves.MOVE_KEYS, (char, action)
             grid = reach.compute(player(char, action.value, action.value < 65, y=0.0), 12, off=everything)
             assert grid.min() == reach.NEVER, (char, action)
+
+
+def test_listing_hitboxes_by_move_agrees_with_the_heatmap():
+    for char, state, ground, y in ((FOX, 14, True, 0.0), (melee.Character.MARTH, 29, False, 20.0), (melee.Character.PEACH, 14, True, 0.0)):
+        p = player(char, state, ground=ground, y=y)
+        listed = reach.by_move(p, 14)
+        for key in moves.MOVE_KEYS:
+            grid = reach.compute(p, 14, cell=1.0, off=frozenset(moves.MOVE_KEYS) - {key} | {"projectile"})
+            assert bool((grid <= 14).any()) == (key in listed), (char, key)
+            if key in listed:
+                assert int(grid.min()) == int(listed[key][3].min())
+        assert "nair" not in reach.by_move(p, 14, off=frozenset({"nair"}))
+        p.hitlag_left = 4                                          # 3 more frames of it
+        later = reach.by_move(p, 17)
+        assert later.keys() == listed.keys() and all(later[k][3].min() == listed[k][3].min() + 3 for k in listed)
+
+
+def test_moves_that_connect_whatever_the_di():
+    at = lambda x, y, r, t: np.array([[x], [y], [r], [t]], np.float32)
+    left, right = [(0.0, 0.0)] * 11, [(0.0, 0.0), *[(20.0, 0.0)] * 10]
+    listed = {"jab": at(0, 8, 3, 2), "fair": at(20, 8, 3, 6), "uair": np.hstack([at(0, 8, 3, 4), at(20, 8, 3, 7), at(90, 8, 3, 1)])}
+    found = combo.connecting(listed, (0.0, 0.0), [left, right], 0, 10)
+    assert set(found) == {"uair"}                                  # the others depend on the DI
+    spare, hits = found["uair"]
+    assert spare == 3 and sorted(hits[3]) == [4, 7]                # and only the hitboxes that touch them
+    assert set(combo.connecting(listed, (0.0, 0.0), [left], 0, 10)) == {"jab", "uair"}
+    assert not combo.connecting(listed, (0.0, 0.0), [left, right], 0, 6)       # too late
+    early = {"jab": at(20, 8, 3, 1)}                               # out early, and waits for them to come by
+    assert combo.connecting(early, (0.0, 0.0), [[(2.0 * k, 0.0) for k in range(16)]], 0, 15)["jab"][1][3].tolist() == [7]
+
+
+@pytest.mark.parametrize("display", ["heatmap", "bubble"])
+def test_the_moves_that_combo_are_listed(monkeypatch, display):
+    s = stunned(monkeypatch, "--combo-list", "--display", display)
+    w = overlay.make_widget(s, s.args)
+    w.resize(960, 720)
+    def right_side():
+        w.frame = s.next()
+        picture = w.grab().toImage()
+        return sum(picture.pixelColor(x, y).alpha() > 200 for x in range(840, 960, 4) for y in range(180, 700, 4))
+    full = right_side()
+    (by, rows), = s.follow_ups
+    spares = [spare for _, spare in rows]
+    assert by == (1, 0) and "jab" in dict(rows) and spares == sorted(spares, reverse=True) and min(spares) >= 0
+    players, count = s.history[-1][1][1], s.history[-1][1][4]
+    late = count + overlay.HOLD + 1
+    later = dict(s.listed(players, late)[0][1])
+    assert later == {move: spare - 4 for move, spare in rows if spare >= 4}   # counts down, then it is gone
+    assert s.listed(players, count - 60) == []                                # the replay jumped back
+    s.args.disable_moves = sorted(moves.MOVE_KEYS)
+    none = right_side()
+    assert s.follow_ups == [((1, 0), [])] and 0 < none < full                 # says that there are none
+    s.args.combo_list = False
+    assert right_side() == 0 and s.follow_ups == [] and not s.failures
+
+
+def test_every_move_has_a_name_for_the_list():
+    assert {key for c in moves.CATEGORIES for key, _ in c[2]} == set(moves.MOVE_KEYS)
+
+
+def test_a_move_at_the_limit_does_not_blink_in_the_list(monkeypatch):
+    s = stunned(monkeypatch, "--combo-list")
+    s.next()
+    players, count = s.history[-1][1][1], s.history[-1][1][4]
+    boxes, row = np.zeros((4, 1)), lambda at: s.listed(players, at)[0][1]
+    s.combos = {(2, 0): ((1, 0), count, {"jab": (1, boxes)})}
+    s.held = {}
+    assert row(count) == [("jab", 1)]
+    s.combos = {(2, 0): ((1, 0), count + 1, {})}
+    assert row(count + 1) == row(count + overlay.HOLD) == [("jab", 0)] and row(count + overlay.HOLD + 1) == []
+    s.combos = {(2, 0): ((1, 0), count, {"jab": (9, boxes)})}
+    assert row(count) == [("jab", 9)]
+    s.combos = {(2, 0): ((1, 0), count + 1, {})}
+    assert row(count + 1) == []                                               # it was not close: it is just not true any more
+    s.combos = {(2, 0): ((1, 0), count, {"jab": (1, boxes)})}
+    assert row(count) and s.held[2, 0][0] == 20
+    s.held[2, 0] = 5, s.held[2, 0][1]                                         # a new hit: nothing is left of the last one
+    s.combos = {(2, 0): ((1, 0), count + 1, {})}
+    assert row(count + 1) == []
+
+
+def test_frames_to_spare_count_to_the_end_of_the_stun():
+    reach_it = {"jab": np.array([[5.0], [8.0], [4.0], [3.0]])}
+    still = [[(5.0, 0.0)] * 80]
+    for paths, left, ahead, spare in ((still, 40, 15, 37), (still, 40, None, 37), ([still[0][:10]], 40, 15, 6)):   # lands early
+        found = combo.connecting(reach_it, (0.0, 0.0), paths, 0, left, ahead=ahead)
+        assert found["jab"][0] == spare
+    assert not combo.connecting(reach_it, (0.0, 0.0), still, 0, 40, ahead=2)

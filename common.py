@@ -49,6 +49,8 @@ def add_arguments(ap):
     ap.add_argument("--window", type=int, default=7, help="frames to look ahead (default 7)")
     ap.add_argument("--stun", action="store_true",
                     help="show how many frames each stunned character has left before they can act")
+    ap.add_argument("--combo-list", action="store_true",
+                    help="while someone is in hitstun, list the moves that hit in time whatever their DI at the side of the picture")
     ap.add_argument("--combo", action="store_true",
                     help="say whether the opponent can hit them before that runs out")
     ap.add_argument("--trail", action="store_true",

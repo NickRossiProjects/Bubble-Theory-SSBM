@@ -102,6 +102,9 @@ nearest opponent's reach:
 | depends on DI | only some DI can be hit |
 | not true, 3f late | the fastest option is 3 frames too slow |
 | out of reach | nothing gets there in time |
+
+**List Moves That True Combo** names, at the right of the screen, each move that hits before the stun ends whatever their
+DI, with the frames it has to spare. *None* means that no single move does, within 30 frames.
 | no gap | the same as true, on shield |
 
 "True" assumes perfect play. Only moves ticked under **Moves Counted** are considered, so untick **Neutral Special** to

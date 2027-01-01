@@ -1095,7 +1095,7 @@ class Planner:
                         np.broadcast_to(r[frame, box], ok.shape)[ok], t[:, frame][ok])
 
     def allows(self, chain):
-        key = moves.move_key(self.p.character, chain)
+        key = self.canvas.key = moves.move_key(self.p.character, chain)     # what is painted next
         return key not in self.off if key else not self.off      # no tick of its own: only when all are on
 
     def target(self, chain):
@@ -1160,6 +1160,76 @@ def spent_until(data, spent):
     return end
 
 
+def work_out(planner, spent):
+    """Everything they can do from here, painted on the planner's canvas. Returns the projectiles they could send off."""
+    p, window = planner.p, planner.window
+    # The move already in progress.
+    action = p.action.value
+    data = flight(p) or move_arrays(p.character, action)
+    if data is not None and data[6].any() and planner.allows((action,)):
+        idx, lx, ly = data[0], data[1], data[2]
+        left = idx > max(p.action_frame, spent_until(data, spent))
+        if left.any():
+            done = np.searchsorted(idx, p.action_frame, side="right") - 1
+            x0, y0 = (lx[done], ly[done]) if done >= 0 else (0.0, 0.0)
+            rest = (idx[left] - p.action_frame, lx[left] - x0, ly[left] - y0,
+                    *(a[left] for a in data[3:]))
+            floating = p.character == C.PEACH and action in moves.FLOAT_AERIALS
+            if action in moves.aerials(p.character) or floating:
+                floor = floor_under(p)
+                planner.paint_aerial(rest, *planner.carried_on(action, floor))
+            elif not p.on_ground and still(data):
+                # A special with no movement of its own on record goes on as fast as it is going.
+                path = np.arange(window + 1)[:, None] * (p.speed_air_x_self, p.speed_y_self)
+                planner.paint_aerial(rest, [(0, 0, planner.face, None)], path[None])
+            elif p.on_ground:
+                planner.paint_fixed(planner.sliding(rest, data), [(0, 0.0, 0.0, planner.face)], planner.target((action,)))
+            else:
+                for way, face in planner.under_way(rest, data):
+                    planner.paint_fixed(way, [(0, 0.0, 0.0, face)], planner.target((action,)))
+    if planner.allows((action,)):
+        planner.next_jabs()
+        if action in CHARGE_STATES:
+            planner.take_off()
+
+    planner.plan()
+    planner.paint()
+    return planner.blaster_shots(planner.blaster_in_progress()) + planner.thrown_shots()
+
+
+class Listed:
+    """In place of a canvas: keeps the hitboxes, by the move they belong to."""
+
+    def __init__(self):
+        self.key, self.hitboxes = None, {}
+
+    def add(self, x, y, r, t):
+        if len(x):
+            self.hitboxes.setdefault(self.key, []).append(np.stack([x, y, r, t]).astype(np.float32))
+
+
+def by_move(p, window, stats=None, enabled=ALL, off=frozenset(), projectiles=(), edges=None, stun=0, spent=None):
+    """{move key: [(forward, up, radius, frame)...] as an array of 4 rows}, for the same as compute()."""
+    stats = stats or stats_module.FALLBACK[p.character]
+    lag, listed = frozen(p), Listed()
+    if lag < window:
+        free = copy.copy(p)
+        free.hitlag_left = 0
+        planner = Planner(free, stats, window - lag, frozenset(enabled), listed)
+        planner.off, planner.stun, planner.edges = frozenset(off), stun, edges if p.on_ground else None
+        shots = work_out(planner, spent)
+        listed.key = "neutralb"
+        planner.paint_shots(shots)
+    out = {key: np.concatenate(v, 1) for key, v in listed.hitboxes.items() if key}
+    for hitboxes in out.values():
+        hitboxes[3] += lag
+    if projectiles and "projectile" not in off:
+        sky = Listed()
+        Planner(p, stats, window, frozenset(enabled), sky).paint_shots([(0, *shot) for shot in projectiles])
+        out.update({"projectile": np.concatenate(v, 1) for v in sky.hitboxes.values()})
+    return out
+
+
 def compute(p, window, stats=None, enabled=ALL, cell=CELL, split_grabs=False, off=frozenset(),
             projectiles=(), edges=None, stun=0, spent=None):
     """Earliest frame (1..window) each cell can be hit, NEVER if it cannot. Row 0 is the bottom.
@@ -1194,38 +1264,7 @@ def compute(p, window, stats=None, enabled=ALL, cell=CELL, split_grabs=False, of
     if split_grabs:
         planner.grab_canvas = Canvas(window, cell)
 
-    # The move already in progress.
-    action = p.action.value
-    data = flight(p) or move_arrays(p.character, action)
-    if data is not None and data[6].any() and planner.allows((action,)):
-        idx, lx, ly = data[0], data[1], data[2]
-        left = idx > max(p.action_frame, spent_until(data, spent))
-        if left.any():
-            done = np.searchsorted(idx, p.action_frame, side="right") - 1
-            x0, y0 = (lx[done], ly[done]) if done >= 0 else (0.0, 0.0)
-            rest = (idx[left] - p.action_frame, lx[left] - x0, ly[left] - y0,
-                    *(a[left] for a in data[3:]))
-            floating = p.character == C.PEACH and action in moves.FLOAT_AERIALS
-            if action in moves.aerials(p.character) or floating:
-                floor = floor_under(p)
-                planner.paint_aerial(rest, *planner.carried_on(action, floor))
-            elif not p.on_ground and still(data):
-                # A special with no movement of its own on record goes on as fast as it is going.
-                path = np.arange(window + 1)[:, None] * (p.speed_air_x_self, p.speed_y_self)
-                planner.paint_aerial(rest, [(0, 0, planner.face, None)], path[None])
-            elif p.on_ground:
-                planner.paint_fixed(planner.sliding(rest, data), [(0, 0.0, 0.0, planner.face)], planner.target((action,)))
-            else:
-                for way, face in planner.under_way(rest, data):
-                    planner.paint_fixed(way, [(0, 0.0, 0.0, face)], planner.target((action,)))
-    if planner.allows((action,)):
-        planner.next_jabs()
-        if action in CHARGE_STATES:
-            planner.take_off()
-
-    planner.plan()
-    planner.paint()
-    shots = planner.blaster_shots(planner.blaster_in_progress()) + planner.thrown_shots()
+    shots = work_out(planner, spent)
     if "projectile" not in planner.off:
         shots += [(0, *shot) for shot in projectiles]
     planner.paint_shots(shots)

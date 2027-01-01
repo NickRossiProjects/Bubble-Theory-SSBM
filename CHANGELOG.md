@@ -1,5 +1,9 @@
 # Changelog
 
+- **v1.4** *Show Only Moves That True Combo* is gone again: it was mostly a blob over the victim. The list of them stays.
+- **v1.3** *List Moves That True Combo*: the same moves by name at the right of the screen, with the frames each has to spare.
+- **v1.2** *Show Only Moves That True Combo*: while someone is in hitstun, the heatmap shows where the attacker's hits would land on
+  them before it ends, for the moves that do so whatever the DI.
 - **v1.1** Samus's air grab is in front of her, not behind. The same for the up B of Luigi and Ganondorf in the air, and for
   Ganondorf's side B as it hits. All four were recorded facing the other way.
 - **v1.0** The first full release, with everything up to v33.103. Numbering starts again here: v1.0 is newer than every v33.

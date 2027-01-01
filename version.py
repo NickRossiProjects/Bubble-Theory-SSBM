@@ -1,2 +1,2 @@
 """The version, on its own so that nothing else has to be loaded for it."""
-VERSION = "1.1"                     # see CHANGELOG.md
+VERSION = "1.4"                     # see CHANGELOG.md

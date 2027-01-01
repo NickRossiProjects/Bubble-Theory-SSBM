@@ -27,6 +27,7 @@ import common
 import di
 import learn
 import memory
+import moves
 import panel
 import presets
 import reach
@@ -37,6 +38,7 @@ import waiting
 
 CAMERA_ASPECT = 1.2173333          # the game camera's own aspect ratio
 EARLY = 15                         # a heatmap this many frames ahead waits its turn; more means the game jumped
+HOLD = 3                            # frames a move stays listed after it no longer makes it
 
 
 FAR = 50                           # screens away from the picture that anything is still drawn at
@@ -496,6 +498,7 @@ class Source:
         self.failures = set()                   # what has gone wrong so far, to write each down once
         self.pool = concurrent.futures.ThreadPoolExecutor(1) if background else None
         self.checker = concurrent.futures.ThreadPoolExecutor(1) if background else None
+        self.lister = concurrent.futures.ThreadPoolExecutor(1) if background else None      # not behind the check, which is slower
         self.workers = concurrent.futures.ThreadPoolExecutor(min(4, os.cpu_count() or 1))
         self.job, self.drawn, self.cache = None, [], {}      # job: (frame it is for, the work)
         self.before = None                      # the game's frame at the reading before this one
@@ -512,6 +515,10 @@ class Source:
         self.learner = learn.Learner()          # fills gaps in the hitbox data from the game
         self.trail = trail.Trail()              # true combos that happened
         self.contacts = {}                      # attacker -> (move, its frame when it last connected)
+        self.follow_ups = []                    # [(who can hit them, [(move, frames to spare)])], for the list at the side
+        self.held = {}                          # stunned character -> (stun left, {move: (frames to spare, when it last made it)})
+        self.combos = {}                        # stunned character -> (who can hit them, the frame it was seen on, {move: see combo.connecting()})
+        self.listing = None                     # those being worked out
         self.verdicts = {}                      # stunned character -> (verdict, words)
         self.teams = {}, 0                      # who is on which team, and the frame that was read on
         self.hues = common.hues({})             # {port: its colour, as a key of common.HUES}
@@ -526,6 +533,7 @@ class Source:
         if self.pool:
             self.pool.shutdown(cancel_futures=True)
             self.checker.shutdown(cancel_futures=True)
+            self.lister.shutdown(cancel_futures=True)
         self.workers.shutdown(cancel_futures=True)
 
     def snapshot(self):
@@ -540,7 +548,7 @@ class Source:
         shown = set(self.args.ports)
         a = self.args
         flying = set(a.di_ports) if a.di_lines or a.di_range else set()
-        only_ticked = a.display == "heatmap" and not (a.stun or a.combo or a.trail)
+        only_ticked = a.display == "heatmap" and not (a.stun or a.combo or a.combo_list or a.trail)
         for port in sorted(shown | flying if only_ticked else {1, 2, 3, 4}):
             p = g.player(port)
             if p and p.character in stats.CHARACTERS:
@@ -558,7 +566,7 @@ class Source:
                                     g.shield_stun(port, True)))
                 launch = None
                 ranged = a.di_range and port in flying or a.trail and a.trail_range
-                if a.combo or a.trail or port in flying:
+                if a.combo or a.combo_list or a.trail or port in flying:
                     launch = g.launch(port, sliding=ranged)
                 if ranged:
                     now, last = g.sticks(port) or ((0.0, 0.0),) * 2
@@ -703,6 +711,50 @@ class Source:
             out[key] = verdict, combo.describe(verdict, frames, kind)
         return out
 
+    def connecting(self, players, launches, settings, count):
+        """The moves that hit each character in hitstun before it ends, whatever their DI."""
+        enabled, off = settings[1], settings[8]
+        out = {}
+        for key, p, _, _, _, shield in players:
+            left, kind = combo.stun(p, shield)
+            others = {k: q for k, q, *_ in players if k[0] != key[0]}
+            if kind != "hit" or not others:
+                continue
+            by = bubble.nearest(p, others)
+            _, foe, values, shots, edges, stun = next(q for q in players if q[0] == by)
+            launch = launches.get(key[0]) if key[1] == 0 else None
+            launch = None if launch and launch.ground else launch
+            left = min(left - 1, combo.LONGEST)
+            full = min(left, combo.FAR)
+            paths, lag = combo.flights(p, launch), reach.frozen(p)
+            hitting = {}
+            for ahead in sorted({min(full, combo.SOON), full}):        # most of them are early ones, which are quick to find
+                listed = reach.by_move(foe, ahead, values, enabled, off, combo.counted_shots(foe.character, shots, off), edges,
+                                       stun, self.contacts.get(by, (0, None))[1])
+                hitting.update(combo.connecting({k: v for k, v in listed.items() if k not in hitting},
+                                                (foe.position.x, foe.position.y), paths, lag, left, launch is None, ahead))
+            out[key] = by, count, hitting
+        return out
+
+    def listed(self, players, count):
+        """[(who can go on, [(move, frames to spare)])] as of the frame on screen, the one with the most to spare first.
+        As the time runs out they leave from the bottom, so the others stay where they are."""
+        here, rows, kept = {k for k, *_ in players}, [], {}
+        for key, p, _, _, _, shield in players:
+            by, since, hitting = self.combos.get(key, (None, count, {}))
+            if combo.stun(p, shield)[1] != "hit" or by not in here or count < since - 10:         # the replay jumped back
+                continue
+            left = {move: spare + since - count for move, (spare, _) in hitting.items()}
+            left = {move: spare for move, spare in left.items() if spare >= 0}
+            # One that is only just in time comes and goes with the estimate. It stays a moment, or its row would blink.
+            stun, (was, before) = combo.stun(p, shield)[0], self.held.get(key, (0, {}))
+            last = {move: at for move, at in before.items() if stun <= was and 0 <= count - at[1] <= HOLD and at[0] <= HOLD}
+            kept[key] = stun, {**last, **{move: (spare, count) for move, spare in left.items()}}
+            left = {**{move: max(spare - (count - at), 0) for move, (spare, at) in last.items()}, **left}
+            rows.append((by, sorted(left.items(), key=lambda m: (-m[1], moves.MOVE_KEYS.index(m[0])))))
+        self.held = kept
+        return rows
+
     def failed(self, error, doing):
         """Write down the first error of its kind and go on: one frame without a drawing beats an overlay that hangs."""
         if doing not in self.failures:
@@ -813,6 +865,7 @@ class Source:
             self.before = None
             self.drawn, self.job, self.checking, self.lines, self.marks, self.areas, self.plains = [], None, None, [], [], [], []
             self.stuns, self.verdicts, self.hits, self.lifts = [], {}, {}, {}
+            self.combos, self.listing, self.follow_ups = {}, None, []
             self.trail.reset()
             self.one.clear()
             self.two.clear()
@@ -840,6 +893,24 @@ class Source:
                 if left:
                     self.stuns.append((key, p, left, kind))
         self.note_contacts(players)
+        if self.args.combo_list:
+            # From the newest reading, as the heatmaps are.
+            todo = newest[1], newest[2], self.settings(), newest[4]
+            if self.pool is None:
+                self.combos = self.connecting(*todo)
+            else:
+                if self.listing and self.listing.done():
+                    done, self.listing = self.listing, None
+                    try:
+                        self.combos = done.result()
+                    except Exception as error:
+                        self.combos = {}
+                        self.failed(error, "listing the moves that combo")
+                if self.listing is None:
+                    self.listing = self.lister.submit(self.connecting, *todo)
+        else:
+            self.combos, self.listing = {}, None
+        self.follow_ups = self.listed(players, count) if self.args.combo_list else []
         if not self.args.combo:
             self.verdicts, self.checking = {}, None
         elif self.pool is None:
@@ -1329,6 +1400,36 @@ def make_widget(source, args, pid=None):
             mixes = [b.mix for b in (source.one, source.two) if b.mix]
             if mixes:
                 self.play_style(painter, mixes, x + 10, y + 26 + 18 * (len(named) + len(notes)))
+            if source.follow_ups:
+                self.follow_up_list(painter, source.follow_ups, x, y, pw, ph)
+
+        def follow_up_list(self, painter, found, x, y, pw, ph):
+            """The moves that true combo and their frames to spare, at the right edge of the picture."""
+            painter.save()
+            font = QtGui.QFont(painter.font())
+            font.setPixelSize(max(12, int(ph * .024)))
+            font.setBold(True)
+            painter.setFont(font)
+            size, names = QtGui.QFontMetricsF(font), dict(pair for c in moves.CATEGORIES for pair in c[2])
+            row, pad, top = size.height() * 1.15, size.height() * .5, y + ph * .25
+            for (port, _), rows in found:
+                lines = [(names[move], f"{spare}f", (255, 255, 255), combo.COLOURS[combo.TRUE]) for move, spare in rows]
+                lines = [(f"P{port} True Combos", "to spare", common.HUES[source.hues[port]], (170, 176, 190)),
+                         *(lines or [("None", "", (170, 176, 190), (170, 176, 190))])]
+                # As wide as the title at least, and mostly no wider, so that it stays put while the moves change.
+                wide = max(size.horizontalAdvance(f"{a}   {b}") for a, b, *_ in lines) + 2 * pad
+                left = x + pw - wide - pad
+                painter.setPen(QtCore.Qt.NoPen)
+                painter.setBrush(QtGui.QColor(12, 14, 20, 215))
+                painter.drawRoundedRect(QtCore.QRectF(left, top, wide, row * len(lines) + pad), 6, 6)
+                for i, (name, spare, tint, other) in enumerate(lines):
+                    base = top + pad / 2 + row * i + size.ascent()
+                    painter.setPen(QtGui.QColor(*tint))
+                    painter.drawText(QtCore.QPointF(left + pad, base), name)
+                    painter.setPen(QtGui.QColor(*other))
+                    painter.drawText(QtCore.QPointF(left + wide - pad - size.horizontalAdvance(spare), base), spare)
+                top += row * len(lines) + 2 * pad
+            painter.restore()
 
         def play_style(self, painter, mixes, left, top):
             """A small table: each style's share this game, with a tick at the usual share."""
