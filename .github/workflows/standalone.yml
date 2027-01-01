@@ -76,6 +76,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TAG: ${{ github.ref_name }}
+      SCREEN: "**Does NOT work with Exclusive Fullscreen, must use Borderless or Windowed Fullscreen.**"
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -100,9 +101,11 @@ jobs:
           if gh release view "$TAG" > /dev/null 2>&1; then
             # What was written there stays, above this. Not twice, when this runs again.
             gh release view "$TAG" --json body --jq .body | sed '/^A standalone Windows program\./,$d' > written.md
+            if ! grep -qi "exclusive fullscreen" written.md; then { echo; echo "$SCREEN"; } >> written.md; fi
             { cat written.md; echo; cat notes.md; } > all.md
             gh release edit "$TAG" --notes-file all.md
           else
-            gh release create "$TAG" --verify-tag --prerelease --title "Bubble Theory $TAG" --notes-file notes.md
+            { echo "$SCREEN"; echo; cat notes.md; } > all.md
+            gh release create "$TAG" --verify-tag --prerelease --title "Bubble Theory $TAG" --notes-file all.md
           fi
           gh release upload "$TAG" files/*.zip --clobber

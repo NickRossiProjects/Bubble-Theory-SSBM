@@ -19,7 +19,9 @@ You need Windows and Melee NTSC 1.02.
 1. Download **Bubble Theory** from the [Releases page](https://github.com/NickRossiProjects/Bubble-Theory-SSBM/releases)
    and unzip it. Keep the folder together.
 2. Open the program inside. It is not signed, so Windows may warn you: choose **More info**, then **Run anyway**.
-3. Start a replay or a match in Slippi Dolphin, windowed or borderless. The overlay opens by itself.
+3. Start a replay or a match in Slippi Dolphin. The overlay opens by itself.
+
+**Does NOT work with Exclusive Fullscreen, must use Borderless or Windowed Fullscreen.** A normal window works too.
 
 You change everything in the settings window. It stays open, where you put it, from one replay to the next. Closing it
 quits the overlay.

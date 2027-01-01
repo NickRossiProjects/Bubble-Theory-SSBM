@@ -1,7 +1,9 @@
 BUBBLE THEORY
 
 Keep this folder together and open "Bubble Theory" inside it. Start Slippi Dolphin and a match, a replay or
-training mode, before or after: the overlay opens once a game is running. Run Dolphin windowed or borderless.
+training mode, before or after: the overlay opens once a game is running.
+Does NOT work with Exclusive Fullscreen, must use Borderless or Windowed Fullscreen.
+A normal window works too.
 It draws nothing online.
 
 The first time, Windows may say it "protected your PC", because the program is not signed. If you downloaded it
