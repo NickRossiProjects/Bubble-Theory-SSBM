@@ -153,6 +153,16 @@ def twin(source, sizes=(), later=0, iasa=None, last=None):
     return {f: r for f, r in out.items() if last is None or f <= last}
 
 
+# Recorded facing the other way, so that their hitboxes come out behind them: Samus's grapple beam in the air, the up B
+# of Luigi and Ganondorf in the air (each the mirror image of the one on the ground), and Ganondorf's side B as it hits.
+MIRRORED = {C.SAMUS: (357,), C.LUIGI: (356,), C.GANONDORF: (350, 354)}
+
+
+def turned(frames):
+    """The same move with its hitboxes on the other side."""
+    return {f: {**r, **{f"hitbox_{k}_x": -r[f"hitbox_{k}_x"] for k in range(1, 5)}} for f, r in frames.items()}
+
+
 def install(data):
     """Add what is missing to libmelee's table, {character: {action: {frame: row}}}."""
     dash, dair = Action(DASH_ATTACK), Action(DAIR)
@@ -170,3 +180,8 @@ def install(data):
     for (char, action), frames in new.items():
         if not data[char].get(action):
             data[char][action] = frames
+    for char, states in MIRRORED.items():
+        for action in map(Action, states):
+            frames = data[char][action]
+            if sum(r[f"hitbox_{k}_x"] for r in frames.values() for k in range(1, 5) if r[f"hitbox_{k}_status"]) < 0:
+                data[char][action] = turned(frames)                # not if it is put right at the source one day

@@ -1,5 +1,7 @@
 # Changelog
 
+- **v1.1** Samus's air grab is in front of her, not behind. The same for the up B of Luigi and Ganondorf in the air, and for
+  Ganondorf's side B as it hits. All four were recorded facing the other way.
 - **v1.0** The first full release, with everything up to v33.103. Numbering starts again here: v1.0 is newer than every v33.
 
 ## Before v1.0

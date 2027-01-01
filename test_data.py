@@ -388,3 +388,20 @@ def test_a_special_drifts_while_it_winds_up():
     still = np.flatnonzero((reach.compute(p, 7, off=frozenset({"nair"})) <= 7).any(0)).max()
     p.speed_air_x_self = 1.2
     assert np.flatnonzero((reach.compute(p, 7, off=frozenset({"nair"})) <= 7).any(0)).max() > still + 5 / reach.CELL
+
+
+def test_moves_that_were_recorded_facing_the_other_way():
+    ahead = lambda char, state: (m := reach.move_arrays(char, state))[3][m[6]]
+    for char, states in hitdata.MIRRORED.items():
+        for state in states:
+            assert (ahead(char, state) > 0).all(), (char, state)
+    for char, ground, air in ((C.LUIGI, 355, 356), (C.GANONDORF, 353, 354)):        # the same move in the air
+        assert np.allclose(ahead(char, ground)[:8], ahead(char, air)[:8], atol=.3)
+    before = {k: dict(v) for k, v in reach.FD.framedata.items()}
+    hitdata.install(reach.FD.framedata)                                            # does not turn them back
+    assert all(before[c][a] is reach.FD.framedata[c][a] for c in hitdata.MIRRORED for a in before[c])
+    samus = player(C.SAMUS, 357, ground=False, y=40.0)
+    samus.action_frame = 8
+    grid = reach.compute(samus, 20, off=frozenset(moves.expand([k for k in moves.CATEGORY_KEYS if k != "grabs"])))
+    xs = np.flatnonzero((grid <= 20).any(0)) * reach.CELL + reach.X_MIN
+    assert xs.max() > 40 and xs.min() > -5
