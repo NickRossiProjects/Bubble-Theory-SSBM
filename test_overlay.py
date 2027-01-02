@@ -1934,19 +1934,19 @@ def test_di_stun_and_combos_is_divided():
     w = panel.make_panel(args, lambda: None)
     w.show()
     find = lambda name: w.findChild(QtWidgets.QWidget, name)
-    shown = lambda: {n for n in ("di_none", "combo_note", "trail_keep", "trail_range", "trail_alone")
+    shown = lambda: {n for n in ("di_none", "combo_note", "combo_kos", "list_port1", "trail_keep", "trail_range", "trail_alone")
                      if find(n).isVisible()}
     find("di_group_head").setChecked(True)
     find("trail").setChecked(True)
     app.processEvents()
-    order = ["di_port1", "di_range", "di_lines", "di_none", "di_step", "stun", "combo", "combo_list", "trail"]
+    order = ["di_port1", "di_range", "di_lines", "di_none", "di_step", "stun", "combo", "combo_list", "neutral_kos", "trail"]
     assert sorted(order, key=lambda n: find(n).mapTo(w, find(n).rect().topLeft()).y()) == order
     find("trail").setChecked(False)
     assert [d.text() for d in w.findChildren(QtWidgets.QLabel, "divider")] == ["DI", "Stun", "True Combos"]
     app.processEvents()
     wide = w.width()
     for name, more in (("di_lines", {"di_none"}), ("di_range", set()), ("combo", {"combo_note"}),
-                       ("combo_list", {"combo_note"}),
+                       ("combo_list", {"combo_note", "combo_kos", "list_port1"}), ("neutral_kos", {"combo_note", "list_port1"}),
                        ("trail", {"di_none", "trail_keep", "trail_range", "trail_alone"})):   # what each one needs
         assert not shown()
         find(name).setChecked(True)

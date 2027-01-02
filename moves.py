@@ -364,7 +364,7 @@ _LATER_STATES = _later_states()
 # Attacks only ever seen already under way: get-up attacks, landing hitboxes and later parts of moves.
 _UNDER_WAY = {187: "ledgeattack", 195: "ledgeattack",
               70: "nair", 71: "fair", 72: "bair", 73: "uair", 74: "dair"}
-_SWORD_DANCE = {**dict.fromkeys((352, 355, 357, 360, 361, 362, 363, 364, 365, 366), "sideb"), 344: "neutralb"}
+_SWORD_DANCE = {**dict.fromkeys((344, 348), "neutralb"), **dict.fromkeys((352, 355, 357, 360, 361, 362, 363, 364, 365, 366), "sideb")}
 _CHARACTER_UNDER_WAY = {
     C.FOX: {355: "upb"}, C.FALCO: {355: "upb"},           # flying along the ground
     C.MARTH: _SWORD_DANCE, C.ROY: _SWORD_DANCE,
@@ -394,6 +394,23 @@ def move_key(char, chain):
             return key
     return (_NORMAL_KEY.get(first) or _LATER_STATES.get(char, {}).get(first)
             or _CHARACTER_UNDER_WAY.get(char, {}).get(first) or _UNDER_WAY.get(first))
+
+
+# Which part of a move comes out is up to chance: a racket, club or pan, and the nine numbers of Judge.
+CHANCY = {C.PEACH: {"fsmash"}, C.GAMEANDWATCH: {"sideb"}}
+# The flights of these start in another state, which has the hitbox: {flying: where it was made}.
+HITBOX_FROM = {C.LUIGI: {345: 347, 351: 353}, C.PIKACHU: {345: 347, 350: 352}, C.PICHU: {345: 347, 350: 352}}
+# As strong as they are fast, which is only known once they are out.
+BY_SPEED = {C.JIGGLYPUFF: (350, 358), C.YOSHI: (357, 362)}
+
+
+def states_of(char):
+    """Every state one of this character's listed moves is made of."""
+    special = {i for chain in sum(SPECIALS.get(char, {}).values(), []) for e in chain
+               for i in ((e[0],) if isinstance(e, tuple) and e[0] != "wait" else () if isinstance(e, tuple) else (e,))}
+    grabs = {*STANDARD_GRABS, *COMMAND_GRABS.get(char, ())}
+    return sorted({*_NORMAL_KEY, *_UNDER_WAY, *_CHARACTER_KEY.get(char, {}), *_LATER_STATES.get(char, {}),
+                   *_CHARACTER_UNDER_WAY.get(char, {}), *special, *HITBOX_FROM.get(char, {}).values()} - grabs)
 
 
 def expand(disabled):

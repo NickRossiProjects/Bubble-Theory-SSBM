@@ -392,9 +392,16 @@ def fill(panel, scroll, args):
     tick("Frames of Stun Remaining", "stun", di_group)
     tick("Can a Follow-Up Hit in Time?", "combo", di_group)
     tick("List Moves That True Combo", "combo_list", di_group,
-         "While someone is in hitstun, the moves that hit in time whatever their DI, at the right of the screen, with how many frames each has to spare")
+         "While someone is in hitstun, the moves that hit in time whatever their DI, at the right of the screen, with how many frames each has to spare "
+         "and whether it would KO")
+    list_more, list_rows = details("list_more", di_group)
+    tick("List Only KO Moves", "combo_kos", list_rows, "Only the moves marked KO or may KO")
+    tick("List KO Moves in Neutral", "neutral_kos", di_group,
+         "While nobody is in hitstun, each move that would KO the opponent if it hit them where they are now.")
+    ports_more, ports_rows = details("ports_more", di_group)
+    port_ticks("list_ports", "list_port", ports_rows, "List Ports")                # for both lists
     combo_more, combo_rows = details("combo_more", di_group)
-    note = QtWidgets.QLabel("Follow-ups consider the moves ticked in Moves Counted.")
+    note = QtWidgets.QLabel("Follow-ups and KO moves consider the moves ticked in Moves Counted.")
     note.setObjectName("combo_note")
     note.setWordWrap(True)
     combo_rows.addRow(note)
@@ -519,9 +526,11 @@ def fill(panel, scroll, args):
         named = lambda kind, name: content.findChild(kind, name)
         named(QtWidgets.QGroupBox, "bubble_group").setVisible(bubbles)
         named(QtWidgets.QGroupBox, "heatmap_group").setVisible(args.display != "bubble")
-        named(QtWidgets.QGroupBox, "counted_group").setVisible(args.display != "bubble" or timed or args.combo or args.combo_list)
+        named(QtWidgets.QGroupBox, "counted_group").setVisible(args.display != "bubble" or timed or args.combo or args.combo_list or args.neutral_kos)
         di_group.setRowVisible(di_more, args.di_lines or args.trail)
-        di_group.setRowVisible(combo_more, args.combo or args.combo_list)
+        di_group.setRowVisible(ports_more, args.combo_list or args.neutral_kos)
+        di_group.setRowVisible(list_more, args.combo_list)
+        di_group.setRowVisible(combo_more, args.combo or args.combo_list or args.neutral_kos)
         di_group.setRowVisible(trail_more, args.trail)
         ring.setRowVisible(matchups, args.bubble in ("habits", "payoff"))
         ring.setRowVisible(radius, args.bubble in ("habits", "time"))
@@ -546,7 +555,7 @@ def fill(panel, scroll, args):
 
     for name in ("display", "bubble", "contrast"):
         content.findChild(QtWidgets.QComboBox, name).currentIndexChanged.connect(show_relevant)
-    for name in ("di_lines", "di_range", "combo", "combo_list", "trail"):
+    for name in ("di_lines", "di_range", "combo", "combo_list", "neutral_kos", "trail"):
         content.findChild(QtWidgets.QCheckBox, name).toggled.connect(show_relevant)
     for name in ("me", "second", "window", "react", "react_first", "heat_react", "heat_react_first"):
         content.findChild(QtWidgets.QSpinBox, name).valueChanged.connect(show_relevant)

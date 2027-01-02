@@ -89,10 +89,10 @@ def judge(near, attacker, paths, lag, left, grounded=False, cell=CELL):
 
 
 def connecting(by_move, attacker, paths, lag, left, grounded=False, ahead=None):
-    """{move: (frames to spare, its hitboxes that connect)} for the moves that hit in time whatever the DI.
+    """{move: (frames to spare, for each path the hits that connect)} for the moves that hit in time whatever the DI.
 
-    by_move: from reach.by_move(). The rest as for judge(). Hitboxes: (x, y, radius, frame it connects) as 4 rows, where
-    they are in the world. A hitbox that is there early can wait for the victim to come by. ahead: look no further than this,
+    by_move: from reach.by_move(). The rest as for judge(). Hits: (state, its frame, radius, x, y, side it sends them to,
+    frame), the first of each part of the move, with where the victim is then. A hitbox that is there early can wait for the victim to come by. ahead: look no further than this,
     while the frames to spare still count up to the end of the stun.
     """
     ends = [left if grounded else min(left, lag + len(points) - 1) for points in paths]
@@ -104,16 +104,17 @@ def connecting(by_move, attacker, paths, lag, left, grounded=False, ahead=None):
     (x0, y0), (x1, y1) = np.min([b.min(0) for b in bodies], 0), np.max([b.max(0) for b in bodies], 0)
     out = {}
     for key, hitboxes in by_move.items():
-        x, y, r, _ = hitboxes
+        x, y, r, *_ = hitboxes
         near = (x > x0 - BODY - r) & (x < x1 + BODY + r) & (y > y0 - r) & (y < y1 + HEIGHTS[-1] + BODY + r)
         if not near.any():
             continue
         hitboxes = hitboxes[:, near]
         spots = np.rint(hitboxes[:3] * 2).astype(int)              # those within half a unit are as good as one: the earliest
+        spots = np.concatenate([spots, hitboxes[4:5].astype(int)])
         order = np.lexsort((hitboxes[3], *spots))
         spots = spots[:, order]
-        x, y, r, t = hitboxes[:, order[np.r_[True, (spots[:, 1:] != spots[:, :-1]).any(0)]]]
-        spare, connects = [], np.full(len(x), np.inf)
+        x, y, r, t, state, at = hitboxes[:, order[np.r_[True, (spots[:, 1:] != spots[:, :-1]).any(0)]]]
+        spare, touching = [], []
         for body, end in zip(bodies, ends):
             seen = min(end, ahead)
             up = y - body[:seen, 1:]
@@ -123,10 +124,22 @@ def connecting(by_move, attacker, paths, lag, left, grounded=False, ahead=None):
             if np.isinf(when.min()):
                 break
             spare.append(int(end - when.min()))
-            connects = np.minimum(connects, when)
+            touching.append(firsts(state, r, at, when, body + attacker, attacker[0]))
         if len(spare) == len(paths):
-            on = np.isfinite(connects)
-            out[key] = min(spare), np.stack([x[on] + attacker[0], y[on] + attacker[1], r[on], connects[on]])
+            out[key] = min(spare), touching
+    return out
+
+
+def firsts(state, r, at, when, body, attacker):
+    """The first hit of each state and size of hitbox: (state, its frame, radius, x, y, side, frame)."""
+    on = np.flatnonzero(np.isfinite(when) & (state >= 0))
+    on = on[np.argsort(when[on], kind="stable")]
+    part = state[on].astype(np.int64) * 2000 + np.rint(r[on] * 50).astype(np.int64)
+    out = []
+    for k in on[np.sort(np.unique(part, return_index=True)[1])]:
+        x, y = body[int(when[k]) - 1]
+        out.append((int(state[k]) // reach.STATE, int(state[k]) % reach.STATE, float(r[k]), float(x), float(y),
+                    1 if x > attacker + at[k] else -1, int(when[k])))
     return out
 
 

@@ -12,6 +12,7 @@ from collections import namedtuple
 import melee
 
 from di import Launch
+import kill
 import moves
 from stats import NAMES, Stats
 
@@ -72,6 +73,8 @@ class Fighter(melee.PlayerState):
 class Melee:
     def __init__(self, read):
         self.read = read
+        self.tried = None          # when that last failed
+        self.scripts = {}          # {where a character's moves are in memory: see strikes()}
 
     def u8(self, a):
         return self.read(a, 1)[0]
@@ -352,6 +355,129 @@ class Melee:
                       self.blast_zone(), ko_speed, ground)
         numbers = (*launch[:17], ko_speed, *(v for point in launch.ecb for v in point), *(ground or ())[:2])
         return launch if sane(*numbers) and sane(launch.kbx, launch.kby, launch.vx, launch.vy, limit=200) else None
+
+    def rules(self):
+        """The constants that decide how far a hit sends someone, or None."""
+        common = self.u32(COMMON)
+        if not self.valid(common):
+            return None
+        f = lambda at, n=1: self.floats(common + at, n)
+        rules = kill.Rules(*f(0xF4, 2), self.u32(common + 0xFC), *f(0x100), *f(0x108), *f(0x110, 5), *f(0x144, 5)[:4],
+                           *f(0x154), *f(0x160), *f(0x1E8, 2), self.u32(common + 0x7E8), self.u32(common + 0x7EC))
+        good = sane(*rules, limit=10000) and min(rules.weight_scale, rules.weight_top, rules.speed, rules.most, rules.per_percent,
+                                                 rules.per_damage, rules.scale, rules.stun) > 0
+        return rules if good else None
+
+    def victim(self, port, follower=False):
+        """What decides where a hit would send this character, or None."""
+        fp, blast, common = self.fighter(port, follower), self.blast_zone(), self.u32(COMMON)
+        if fp is None or blast is None or not self.valid(common):
+            return None
+        one = lambda at: self.floats(at)[0]
+        foot = self.floats(fp + 0x794 + 8, 2)[1]                      # the lowest point of the collision box
+        victim = kill.Victim(one(fp + 0x1830), one(fp + 0x198), one(fp + 0x16C), one(fp + 0x170), one(fp + 0x180),
+                             LEDGES.get(self.u32(STAGE_KIND)), foot, blast, one(common + 0x4F0), one(common + 0x204),
+                             one(common + 0x1A8), *self.floats(fp + 0x8C, 2), self.u32(fp + 0x18AC))
+        numbers = (*victim[:5], foot, *victim[8:13])
+        return victim if sane(*numbers) and victim.weight > 0 and victim.decay > 0 and victim.since < 1 << 31 else None
+
+    def stale(self, port):
+        """The moves of this port that last hit, by the game's numbers, newest first."""
+        table = SLOTS + SLOT_SIZE * (port - 1) + 0xBC
+        now = self.u32(table)
+        if now > 9:
+            return ()
+        queue = [self.u32(table + 4 + 4 * ((now - 1 - k) % 10)) >> 16 for k in range(9)]
+        return tuple(queue[:queue.index(0)] if 0 in queue else queue)
+
+    def strikes(self, port, follower=False):
+        """{state: its hitboxes, see kill.Strike} of everything this character can do, from the moves as the game has them.
+
+        Read once for each character. {} until it can be.
+        """
+        fp = self.fighter(port, follower)
+        if fp is None:
+            return {}
+        kind, first, shared, own, scripts = (self.u32(fp + at) for at in (0x04, 0x18, 0x1C, 0x20, 0x24))
+        key = kind, shared, own, scripts
+        if key in self.scripts:
+            return self.scripts[key]
+        now = self.frames()
+        if first != 341 or not all(self.valid(a) for a in key[1:]) or self.tried is not None and 0 <= now - self.tried < 60:
+            return {}
+        try:
+            states = moves.states_of(melee.Character(kind))
+        except ValueError:
+            return {}
+        found = {}
+        for state in states:
+            entry = own + 0x20 * (state - first) if state >= first else shared + 0x20 * state
+            animation = self.u32(entry)
+            if animation < 1000:                                      # not the "none" there also is
+                made = kill.read_script(self.u32, self.u32(scripts + 0x18 * animation + 0x0C), state, self.u8(entry + 8))
+                if made and all(s.damage <= 100 and s.angle <= 361 and 0 < s.size < 60 for s in made):
+                    found[state] = made
+        for state, source in moves.HITBOX_FROM.get(melee.Character(kind), {}).items():
+            if source in found:
+                found.setdefault(state, tuple(s._replace(action=state, start=0, end=kill.FOREVER) for s in found[source][:1]))
+        if len(found) >= 10:                                          # fewer: still loading, or not what it looks like
+            self.scripts[key] = found
+            return found
+        self.tried = now
+        return {}
+
+    def charged(self, port, follower=False):
+        """strikes() as strong as they would be right now: with the charge held or saved up, which is not in the moves themselves."""
+        strikes, fp = self.strikes(port, follower), self.fighter(port, follower)
+        if not strikes:
+            return strikes
+        char, state = melee.Character(self.u32(fp + 0x04)), self.u32(fp + 0x10)
+        own = self.u32(fp + 0x2D4)                                    # this character's own numbers
+        whole = lambda a: struct.unpack(">i", self.read(a, 4))[0]
+        held, changed = whole(fp + 0x2340), {}
+        if moves.move_key(char, (state,)) in ("fsmash", "usmash", "dsmash") and self.u32(fp + 0x2114) in (2, 3):
+            frames, most, times = self.floats(fp + 0x2118, 3)         # charging, or just let go
+            if 0 <= frames <= most <= 600 and 1 <= times < 10:
+                changed[state] = lambda s: s.damage * ((times - 1) * frames / max(most, 1) + 1)
+        if self.valid(own):
+            if char in (melee.Character.MARTH, melee.Character.ROY):
+                loops, base, more = (whole(own + 4 * k) for k in range(3))
+                held = held if 341 <= state <= 348 and 0 <= held < 10000 else 0
+                full = state in (344, 348) or held > loops * 30       # that one has a state, and a strength, of its own
+                changed.update(dict.fromkeys((343, 347), None if full else lambda s: base + held // 30 * more))
+                if not full:
+                    changed.update(dict.fromkeys((344, 348)))
+            elif char == melee.Character.DK:
+                most, more = whole(own + 0x2C), whole(own + 0x30)
+                swings = whole(fp + 0x234C) if state in (372, 377) else whole(fp + 0x222C)
+                full = state in (373, 378) or swings >= most
+                changed.update(dict.fromkeys((372, 377), None if full else lambda s: s.damage + max(swings, 0) * more))
+                if not full:
+                    changed.update(dict.fromkeys((373, 378)))
+            elif char in moves.HITBOX_FROM:                           # Green Missile and Skull Bash
+                base, more = self.floats(own + (0x10 if char == melee.Character.LUIGI else 0x28), 2)
+                last = 354 if char == melee.Character.LUIGI else 352
+                held = held if 343 <= state <= last and 0 <= held < 1000 else 0
+                if sane(base, more, limit=100):
+                    changed.update(dict.fromkeys((345, 347, 350, 351, 352, 353), lambda s: base + held * more))
+        if char in moves.BY_SPEED:
+            out = {k: self.u32(box + 8) for k in range(4) for box in (fp + FIGHTER_HITBOXES + k * FIGHTER_HITBOX_SIZE,)
+                   if 0 < self.u32(box) <= 4}
+            changed.update(dict.fromkeys(moves.BY_SPEED[char]))
+            if state in moves.BY_SPEED[char] and out:
+                changed[state] = lambda s: out.get(s.box, s.damage)
+        now = dict(strikes)
+        for state, stronger in changed.items():
+            made = now.pop(state, None)
+            if made and stronger:
+                now[state] = tuple(s._replace(damage=int(d)) if 0 < (d := stronger(s)) <= 200 else s for s in made)
+        return now
+
+    def striking(self, port, follower=False):
+        """{number: (angle, growth, fixed, base)} of the hitboxes this character has out right now."""
+        fp = self.fighter(port, follower)
+        boxes = [] if fp is None else [(k, fp + FIGHTER_HITBOXES + k * FIGHTER_HITBOX_SIZE) for k in range(4)]
+        return {k: tuple(self.u32(box + 0x20 + 4 * i) for i in range(4)) for k, box in boxes if 0 < self.u32(box) <= 4}
 
     def blast_zone(self):
         """(left, right, top, bottom) of the current stage, or None."""

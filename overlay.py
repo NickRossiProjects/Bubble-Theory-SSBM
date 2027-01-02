@@ -25,6 +25,7 @@ import bubble
 import combo
 import common
 import di
+import kill
 import learn
 import memory
 import moves
@@ -32,15 +33,18 @@ import panel
 import presets
 import reach
 import stats
+import steady
 import styles
 import trail
 import waiting
 
 CAMERA_ASPECT = 1.2173333          # the game camera's own aspect ratio
 EARLY = 15                         # a heatmap this many frames ahead waits its turn; more means the game jumped
-HOLD = 3                            # frames a move stays listed after it no longer makes it
+NEUTRAL = 6                        # frames between looks at which moves would KO in neutral
 
 
+KILLS = {kill.SURE: ("KO", (255, 95, 85)), kill.MAYBE: ("may KO", (255, 190, 40)), None: ("", (0, 0, 0))}    # in the list of moves
+SHORTER = {"ledgeattack": "Ledge Attack", "projectile": "Projectile"}       # names there
 FAR = 50                           # screens away from the picture that anything is still drawn at
 
 
@@ -515,11 +519,16 @@ class Source:
         self.learner = learn.Learner()          # fills gaps in the hitbox data from the game
         self.trail = trail.Trail()              # true combos that happened
         self.contacts = {}                      # attacker -> (move, its frame when it last connected)
-        self.follow_ups = []                    # [(who can hit them, [(move, frames to spare)])], for the list at the side
-        self.held = {}                          # stunned character -> (stun left, {move: (frames to spare, when it last made it)})
-        self.combos = {}                        # stunned character -> (who can hit them, the frame it was seen on, {move: see combo.connecting()})
+        self.follow_ups = []                    # [(who can hit them, [(move, frames to spare, kill.SURE, MAYBE or None)])], for the list at the side
+        self.compared, self.unread = 0, 0       # moves whose strength was checked against the game, and times it could not be read
+        self.threats = {}                       # attacker -> {move: kill.SURE or MAYBE} if it hit the nearest opponent now
+        self.looked, self.looking = None, None  # the frame those were last asked for on, and the work
+        self.held = {}                          # stunned character -> steady.Rows
+        self.said = {}                          # stunned character -> (stun left, steady.Value, steady.Number) of the follow-up
+        self.combos = {}                        # stunned character -> (who can hit them, the frame it was seen on, {move: see combo.connecting()}, kill.verdict())
         self.listing = None                     # those being worked out
-        self.verdicts = {}                      # stunned character -> (verdict, words)
+        self.verdicts = {}                      # stunned character -> (verdict, frames)
+        self.sayings = {}                       # stunned character -> (verdict, words), to show
         self.teams = {}, 0                      # who is on which team, and the frame that was read on
         self.hues = common.hues({})             # {port: its colour, as a key of common.HUES}
         self.stuns = []                         # (port, player, frames left, kind)
@@ -548,7 +557,7 @@ class Source:
         shown = set(self.args.ports)
         a = self.args
         flying = set(a.di_ports) if a.di_lines or a.di_range else set()
-        only_ticked = a.display == "heatmap" and not (a.stun or a.combo or a.combo_list or a.trail)
+        only_ticked = a.display == "heatmap" and not (a.stun or a.combo or a.combo_list or a.neutral_kos or a.trail)
         for port in sorted(shown | flying if only_ticked else {1, 2, 3, 4}):
             p = g.player(port)
             if p and p.character in stats.CHARACTERS:
@@ -708,11 +717,64 @@ class Source:
                     reach.frozen(p), min(left - (kind == "hit"), combo.LONGEST), grounded=launch is None)
                 if verdict == combo.TRUE:
                     break
-            out[key] = verdict, combo.describe(verdict, frames, kind)
+            out[key] = verdict, frames
         return out
 
-    def connecting(self, players, launches, settings, count):
-        """The moves that hit each character in hitstun before it ends, whatever their DI."""
+    def strengths(self, players, anyway=False):
+        """What it takes to tell which moves kill: (the game's rules, {character: (its moves, the stale ones, it as a victim)}).
+        Read from the game here, so that working it out does not have to."""
+        g = self.game
+        rules = g.rules() if anyway or any(combo.stun(p, shield)[1] == "hit" for _, p, _, _, _, shield in players) else None
+        known = {key: (g.charged(*key), g.stale(key[0]), g.victim(*key)) for key, *_ in players} if rules else {}
+        self.unread = 0 if known and all(moves for moves, *_ in known.values()) else self.unread + bool(known)
+        if self.unread == 300:
+            self.failed(ValueError("no moves found for " + ", ".join(p.character.name for k, p, *_ in players if not known[k][0])),
+                        "reading how strong the moves are")
+        return rules, known
+
+    def dangerous(self, players, off, strengths):
+        """{attacker: {move: whether it would KO the nearest opponent, hit where they are now}}, for those ticked."""
+        (rules, known), out = strengths, {}
+        for key, p, *_ in players:
+            others = {k: q for k, q, *_ in players if k[0] != key[0] and q.action.value not in reach.DEAD}
+            if not rules or key[0] not in self.args.list_ports or not others:
+                continue
+            at = bubble.nearest(p, others)
+            q, (strikes, queue, _), (_, _, victim) = others[at], known[key], known[at]
+            if victim:
+                keys = {state: moves.move_key(p.character, (state,)) for state in strikes}
+                keys = {state: move for state, move in keys.items() if move in moves.MOVE_KEYS and move not in off
+                        and move != "ledgeattack"}
+                out[key] = kill.anywhere(strikes, keys, victim, rules, queue, q.position.x, q.position.y,
+                                         1 if q.position.x > p.position.x else -1, q.on_ground, moves.CHANCY.get(p.character, ()))
+        return out
+
+    def in_neutral(self, players):
+        """The same as listed() for the moves that would KO, while nobody is stunned. Nobody is listed without any."""
+        if any(combo.stun(p, shield)[1] == "hit" for _, p, _, _, _, shield in players):
+            return []
+        here = {k for k, *_ in players}
+        return [(key, sorted(((move, None, fate) for move, fate in found.items()),
+                             key=lambda m: (m[2] != kill.SURE, moves.MOVE_KEYS.index(m[0]))))
+                for key, found in sorted(self.threats.items()) if found and key in here and key[0] in self.args.list_ports]
+
+    def check_strengths(self, players):
+        """Compare the strengths read from the moves with the hitboxes that are really out, and write down if they differ."""
+        for key, p, *_ in players:
+            out = self.game.striking(*key) if self.compared < 300 and p.hitlag_left <= 0 else {}
+            read = self.game.strikes(*key).get(p.action.value) if out else None
+            if not read:
+                continue
+            self.compared += 1
+            for box, real in out.items():
+                if real not in {(s.angle, s.growth, s.fixed, s.base) for s in read if s.box == box}:
+                    self.compared = 300
+                    self.failed(ValueError(f"{p.character.name} state {p.action.value} frame {p.action_frame} hitbox {box}: "
+                                           f"{real} in the game, read {read}"), "checking how strong a move is")
+                    return
+
+    def connecting(self, players, launches, settings, count, strengths=(None, {})):
+        """The moves that hit each character in hitstun before it ends, whatever their DI, and which of them kill."""
         enabled, off = settings[1], settings[8]
         out = {}
         for key, p, _, _, _, shield in players:
@@ -733,25 +795,55 @@ class Source:
                                        stun, self.contacts.get(by, (0, None))[1])
                 hitting.update(combo.connecting({k: v for k, v in listed.items() if k not in hitting},
                                                 (foe.position.x, foe.position.y), paths, lag, left, launch is None, ahead))
-            out[key] = by, count, hitting
+            rules, known = strengths
+            (strikes, queue, _), (_, _, victim) = known.get(by, ({}, (), None)), known.get(key, ({}, (), None))
+            fatal = {}
+            if rules and strikes and victim:
+                standing = p.on_ground and launch is None
+                fatal = kill.verdict({move: [[(*hit, standing) for hit in path] for path in touching]
+                                      for move, (_, touching) in hitting.items()}, strikes, victim, rules, queue,
+                                     moves.CHANCY.get(foe.character, ()))
+            out[key] = by, count, hitting, fatal
+        return out
+
+    def follow_up(self, players, count):
+        """{stunned character: (verdict, words)} to show, from the verdicts that are made again every frame."""
+        out, said = {}, {}
+        for key, p, _, _, _, shield in players:
+            left, kind = combo.stun(p, shield)
+            if not left or key not in self.verdicts:
+                continue
+            verdict, frames = self.verdicts[key][:2]
+            spare = None if frames is None else frames if verdict in (combo.TRUE, combo.DEPENDS) else -frames
+            was, value, number = self.said.get(key, (0, None, None))
+            if value is None or left > was:                                  # a new hit
+                value, number = steady.Value(verdict), None
+            before = value.shown
+            over = before == combo.TRUE and number and number.shown <= 1     # its time was up: that needs no second look
+            if value.see(verdict, count, over) != before:
+                number = None
+            if verdict == value.shown:                                       # otherwise it stays as it was
+                number = None if spare is None else number if number else steady.Number(spare, count)
+                if number:
+                    number.see(spare, count)
+            said[key] = left, value, number
+            out[key] = value.shown, combo.describe(value.shown, number and abs(number.shown), kind)
+        self.said = said
         return out
 
     def listed(self, players, count):
-        """[(who can go on, [(move, frames to spare)])] as of the frame on screen, the one with the most to spare first.
-        As the time runs out they leave from the bottom, so the others stay where they are."""
+        """[(who can go on, [(move, frames to spare, whether it kills)])] as of the frame on screen, about in order of time to spare: see steady."""
         here, rows, kept = {k for k, *_ in players}, [], {}
         for key, p, _, _, _, shield in players:
-            by, since, hitting = self.combos.get(key, (None, count, {}))
+            by, since, hitting, fatal = self.combos.get(key, (None, count, {}, {}))
             if combo.stun(p, shield)[1] != "hit" or by not in here or count < since - 10:         # the replay jumped back
                 continue
             left = {move: spare + since - count for move, (spare, _) in hitting.items()}
             left = {move: spare for move, spare in left.items() if spare >= 0}
-            # One that is only just in time comes and goes with the estimate. It stays a moment, or its row would blink.
-            stun, (was, before) = combo.stun(p, shield)[0], self.held.get(key, (0, {}))
-            last = {move: at for move, at in before.items() if stun <= was and 0 <= count - at[1] <= HOLD and at[0] <= HOLD}
-            kept[key] = stun, {**last, **{move: (spare, count) for move, spare in left.items()}}
-            left = {**{move: max(spare - (count - at), 0) for move, (spare, at) in last.items()}, **left}
-            rows.append((by, sorted(left.items(), key=lambda m: (-m[1], moves.MOVE_KEYS.index(m[0])))))
+            held = kept[key] = self.held.get(key) or steady.Rows()
+            shown = held.see(combo.stun(p, shield)[0], count, {m: (spare, fatal.get(m)) for m, spare in left.items()}, moves.MOVE_KEYS.index)
+            if by[0] in self.args.list_ports:
+                rows.append((by, [row for row in shown if row[2] or not self.args.combo_kos]))
         self.held = kept
         return rows
 
@@ -865,7 +957,9 @@ class Source:
             self.before = None
             self.drawn, self.job, self.checking, self.lines, self.marks, self.areas, self.plains = [], None, None, [], [], [], []
             self.stuns, self.verdicts, self.hits, self.lifts = [], {}, {}, {}
+            self.sayings, self.said, self.held = {}, {}, {}
             self.combos, self.listing, self.follow_ups = {}, None, []
+            self.threats, self.looked, self.looking = {}, None, None
             self.trail.reset()
             self.one.clear()
             self.two.clear()
@@ -893,11 +987,13 @@ class Source:
                 if left:
                     self.stuns.append((key, p, left, kind))
         self.note_contacts(players)
+        if self.args.combo_list or self.args.neutral_kos:
+            self.check_strengths(newest[1])
         if self.args.combo_list:
             # From the newest reading, as the heatmaps are.
             todo = newest[1], newest[2], self.settings(), newest[4]
             if self.pool is None:
-                self.combos = self.connecting(*todo)
+                self.combos = self.connecting(*todo, self.strengths(newest[1]))
             else:
                 if self.listing and self.listing.done():
                     done, self.listing = self.listing, None
@@ -907,10 +1003,28 @@ class Source:
                         self.combos = {}
                         self.failed(error, "listing the moves that combo")
                 if self.listing is None:
-                    self.listing = self.lister.submit(self.connecting, *todo)
+                    self.listing = self.lister.submit(self.connecting, *todo, self.strengths(newest[1]))
         else:
             self.combos, self.listing = {}, None
         self.follow_ups = self.listed(players, count) if self.args.combo_list else []
+        if self.args.neutral_kos:
+            if self.looking and self.looking.done():
+                done, self.looking = self.looking, None
+                try:
+                    self.threats = done.result()
+                except Exception as error:
+                    self.threats = {}
+                    self.failed(error, "listing the moves that would KO")
+            if self.looking is None and (self.looked is None or abs(newest[4] - self.looked) >= NEUTRAL):
+                todo = newest[1], common.moves_off(self.args), self.strengths(newest[1], anyway=True)
+                self.looked = newest[4]
+                if self.pool is None:
+                    self.threats = self.dangerous(*todo)
+                else:
+                    self.looking = self.lister.submit(self.dangerous, *todo)
+            self.follow_ups = self.follow_ups or self.in_neutral(players)
+        else:
+            self.threats, self.looked, self.looking = {}, None, None
         if not self.args.combo:
             self.verdicts, self.checking = {}, None
         elif self.pool is None:
@@ -925,6 +1039,7 @@ class Source:
                     self.failed(error, "checking a combo")
             if self.checking is None:
                 self.checking = self.checker.submit(self.judge, players, launches, self.settings())
+        self.sayings = self.follow_up(players, count) if self.args.combo else {}
         if self.pool is None:
             self.drawn = self.render(players, launches, self.settings())
         else:
@@ -1357,7 +1472,7 @@ def make_widget(source, args, pid=None):
                     painter.strokePath(shape, QtGui.QPen(QtGui.QColor(0, 0, 0), 4))
                     painter.fillPath(shape, QtGui.QColor(*tint))
             for key, player, left, kind in source.stuns:
-                verdict, words = source.verdicts.get(key, (None, "")) if args.combo else (None, "")
+                verdict, words = source.sayings.get(key, (None, "")) if args.combo else (None, "")
                 caption = "SHIELDSTUN REMAINING" if kind == "shield" else "STUN REMAINING"
                 white = (255, 255, 255)
                 number = combo.COLOURS[verdict] if words else white
@@ -1410,22 +1525,35 @@ def make_widget(source, args, pid=None):
             font.setPixelSize(max(12, int(ph * .024)))
             font.setBold(True)
             painter.setFont(font)
-            size, names = QtGui.QFontMetricsF(font), dict(pair for c in moves.CATEGORIES for pair in c[2])
+            size, names = QtGui.QFontMetricsF(font), {**dict(pair for c in moves.CATEGORIES for pair in c[2]), **SHORTER}
+            across = size.horizontalAdvance
+            # Always as wide as the longest move with a mark and a number, whatever is listed, so that nothing moves sideways.
+            most = across("00f  ")
+            wide = max(max(map(across, names.values())) + across("  ") + max(across(label) for label, _ in KILLS.values()) + most,
+                       across("P4 True Combos   to spare")) + 2 * size.height() * .5
             row, pad, top = size.height() * 1.15, size.height() * .5, y + ph * .25
+            right = edge = x + pw                  # of this column, and where the next one would start
             for (port, _), rows in found:
-                lines = [(names[move], f"{spare}f", (255, 255, 255), combo.COLOURS[combo.TRUE]) for move, spare in rows]
-                lines = [(f"P{port} True Combos", "to spare", common.HUES[source.hues[port]], (170, 176, 190)),
-                         *(lines or [("None", "", (170, 176, 190), (170, 176, 190))])]
-                # As wide as the title at least, and mostly no wider, so that it stays put while the moves change.
-                wide = max(size.horizontalAdvance(f"{a}   {b}") for a, b, *_ in lines) + 2 * pad
-                left = x + pw - wide - pad
+                gray = (170, 176, 190)
+                neutral = any(spare is None for _, spare, _ in rows)
+                lines = [(names[move], *KILLS[fate], "" if neutral else f"{spare}f", (255, 255, 255), combo.COLOURS[combo.TRUE])
+                         for move, spare, fate in rows]
+                lines = [(f"P{port} {'KO Moves' if neutral or args.combo_kos else 'True Combos'}", "", gray, "" if neutral else "to spare", common.HUES[source.hues[port]], gray),
+                         *(lines or [("None", "", gray, "", gray, gray)])]
+                end = 0 if neutral else most                # where the labels end
+                if top + row * len(lines) + pad > y + ph and top > y + ph * .25:          # no room below the last one
+                    top, right = y + ph * .25, edge
+                left = right - wide - pad
+                edge = min(edge, left)
                 painter.setPen(QtCore.Qt.NoPen)
                 painter.setBrush(QtGui.QColor(12, 14, 20, 215))
                 painter.drawRoundedRect(QtCore.QRectF(left, top, wide, row * len(lines) + pad), 6, 6)
-                for i, (name, spare, tint, other) in enumerate(lines):
+                for i, (name, label, red, spare, tint, other) in enumerate(lines):
                     base = top + pad / 2 + row * i + size.ascent()
                     painter.setPen(QtGui.QColor(*tint))
                     painter.drawText(QtCore.QPointF(left + pad, base), name)
+                    painter.setPen(QtGui.QColor(*red))
+                    painter.drawText(QtCore.QPointF(left + wide - pad - end - size.horizontalAdvance(label), base), label)
                     painter.setPen(QtGui.QColor(*other))
                     painter.drawText(QtCore.QPointF(left + wide - pad - size.horizontalAdvance(spare), base), spare)
                 top += row * len(lines) + 2 * pad

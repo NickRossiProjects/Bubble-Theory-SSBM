@@ -102,10 +102,27 @@ nearest opponent's reach:
 | depends on DI | only some DI can be hit |
 | not true, 3f late | the fastest option is 3 frames too slow |
 | out of reach | nothing gets there in time |
+| no gap | the same as true, on shield |
 
 **List Moves That True Combo** names, at the right of the screen, each move that hits before the stun ends whatever their
 DI, with the frames it has to spare. *None* means that no single move does, within 30 frames.
-| no gap | the same as true, on shield |
+
+| Marked | Meaning |
+|---|---|
+| KO | ends past a blast zone whatever their DI |
+| may KO | only with some DI, with the strong part of the move, or if they do not cancel the meteor |
+| *nothing* | does not KO, or it is not known: grabs and projectiles are never marked |
+
+**List Only KO Moves** leaves out everything that is not marked.
+
+**List KO Moves in Neutral** shows, while nobody is in hitstun, the moves of each player that would KO the
+nearest opponent if they hit them where they are now, in reach or not. It is hidden while there are none.
+
+**List Ports** chooses whose moves both lists show. They do not need the heatmap to be on.
+
+It reads how strong each move is from the running game, and counts stale moves and the
+charge a move has right now: uncharged until it is held, and for Donkey Kong's punch whatever he has saved up. SDI, platforms, walls and
+techs are not predicted.
 
 "True" assumes perfect play. Only moves ticked under **Moves Counted** are considered, so untick **Neutral Special** to
 ignore Fox's laser.

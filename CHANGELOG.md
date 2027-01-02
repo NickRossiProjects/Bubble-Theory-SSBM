@@ -1,5 +1,15 @@
 # Changelog
 
+- **v1.11** The lists of moves are always the same width.
+- **v1.10** The frames to spare are steady: they count down without jumping about, moves keep their place in the list, and rows no longer
+  blink. The same for *Can a Follow-Up Hit in Time?*
+- **v1.9** KO moves count the charge: smash attacks and the neutral B of Marth and Roy while they are held, side B of Luigi, Pikachu and
+  Pichu, and the swings Donkey Kong has saved up. Moves that are up to chance are only marked *KO* if every version of them would.
+- **v1.8** The lists of moves have their own *List Ports*, instead of going by *Heatmap Ports*.
+- **v1.7** *List KO Moves in Neutral*: while nobody is in hitstun, the moves that would KO the opponent if they hit where they are now.
+- **v1.6** *List Only KO Moves* leaves the others out of the list. The marks are now *KO* and *may KO*, which are shorter.
+- **v1.5** The list of moves that true combo marks the ones that KO: *KILLS* whatever the DI, *may kill* with some of it. Made from
+  how strong each move is in the running game, their damage, weight and position, stale moves and the blast zones.
 - **v1.4** *Show Only Moves That True Combo* is gone again: it was mostly a blob over the victim. The list of them stays.
 - **v1.3** *List Moves That True Combo*: the same moves by name at the right of the screen, with the frames each has to spare.
 - **v1.2** *Show Only Moves That True Combo*: while someone is in hitstun, the heatmap shows where the attacker's hits would land on

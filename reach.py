@@ -221,6 +221,9 @@ ROUND_WINDOW = 12    # up to this many frames ahead every circle is drawn truly 
 class Canvas:
     """Earliest hit frame for every hitbox centre, one layer per hitbox radius."""
 
+    source = None            # what is painted next: see Listed
+    tell = None
+
     def __init__(self, window, cell):
         self.window, self.cell = window, cell
         self.xs, self.ys = axes(cell)
@@ -1017,6 +1020,7 @@ class Planner:
             t += max(first - now, 0)
             data = move_arrays(self.p.character, following)
             if data is not None and data[6].any():
+                self.canvas.source = (following,), -t
                 self.paint_fixed((data[0] + t, *data[1:]), [(0, 0.0, 0.0, self.face)])
             action, now = following, 0
 
@@ -1028,6 +1032,7 @@ class Planner:
             return
         floor = 0.0 if p.on_ground else floor_under(p)
         x, y = (0.0, 0.0) if p.on_ground else (p.speed_air_x_self * left, p.speed_y_self * left)
+        self.canvas.source = (356,), 0
         hits = aimed(p.character, None if floor is None else min(floor - y, 0.0), p.on_ground)
         self.paint_hits(hits, self.columns([(left, x, y, face) for face in (1, -1)]), self.canvas)
 
@@ -1073,6 +1078,8 @@ class Planner:
                 table = glide(round(float(self.s.friction), 4), round(float(self.s.walk), 4))
                 row = np.clip(np.rint(speed[0] * 2).astype(int), -GLIDE_TOP, GLIDE_TOP) + GLIDE_TOP
                 x0 = x0 + table[row, np.minimum(offset.astype(int), GLIDE_FRAMES)]
+            if canvas.tell:
+                canvas.tell(np.broadcast_to(offset, t.shape)[ok], np.broadcast_to(x0, t.shape)[ok])
             canvas.add((x0 + face * forward)[ok], (y0 + up)[ok], np.broadcast_to(r, t.shape)[ok], t[ok])
 
     def paint_aerial(self, data, starts, paths):
@@ -1090,12 +1097,15 @@ class Planner:
         alive = (t <= self.window) & (y != floor[:, None])           # fly() leaves them on the floor once they land
         frame, box = np.nonzero(hit)
         ok = alive[:, frame]
+        if self.canvas.tell:
+            self.canvas.tell(np.broadcast_to(offset[frame], ok.shape)[ok], x[:, frame][ok])
         self.canvas.add((x[:, frame] + face[:, None] * hx[frame, box])[ok],
                         (y[:, frame] + hy[frame, box])[ok],
                         np.broadcast_to(r[frame, box], ok.shape)[ok], t[:, frame][ok])
 
     def allows(self, chain):
         key = self.canvas.key = moves.move_key(self.p.character, chain)     # what is painted next
+        self.canvas.source = tuple(chain), None
         return key not in self.off if key else not self.off      # no tick of its own: only when all are on
 
     def target(self, chain):
@@ -1167,6 +1177,7 @@ def work_out(planner, spent):
     action = p.action.value
     data = flight(p) or move_arrays(p.character, action)
     if data is not None and data[6].any() and planner.allows((action,)):
+        planner.canvas.source = (action,), p.action_frame
         idx, lx, ly = data[0], data[1], data[2]
         left = idx > max(p.action_frame, spent_until(data, spent))
         if left.any():
@@ -1197,21 +1208,57 @@ def work_out(planner, spent):
     return planner.blaster_shots(planner.blaster_in_progress()) + planner.thrown_shots()
 
 
-class Listed:
-    """In place of a canvas: keeps the hitboxes, by the move they belong to."""
+STATE = 1000
 
-    def __init__(self):
-        self.key, self.hitboxes = None, {}
+
+@lru_cache(maxsize=None)
+def frames_in(char, chain):
+    """For each frame of a chain, as chain_arrays counts them: STATE x the state it is in, and the frame of that."""
+    out = [-1]
+    for entry in chain:
+        if isinstance(entry, tuple) and entry[0] == "wait":
+            out += [-1] * entry[1]
+            continue
+        action_id, last = entry if isinstance(entry, tuple) else (entry, 10_000)
+        data = move_arrays(char, action_id)
+        if data is not None:
+            idx = data[0][data[0] <= last].astype(int)
+            out += [-1] * (idx[-1] - idx[0] + 1)
+            for i in idx:
+                out[i - idx[-1] - 1] = STATE * action_id + i
+    return np.array(out)
+
+
+class Listed:
+    """In place of a canvas: keeps the hitboxes, by the move they belong to.
+
+    source: (the chain of states they come from, None), or (one state, how much later than now its frames count from).
+    """
+
+    def __init__(self, char=None):
+        self.key, self.hitboxes, self.char, self.source, self.told = None, {}, char, None, None
+
+    def tell(self, offset, at):
+        """Before add(): how far into the move each hitbox is, and where the attacker is then."""
+        (first, *_), since = chain, _ = self.source
+        if since is None:
+            table = frames_in(self.char, chain)
+            self.told = table[np.minimum(offset.astype(int), len(table) - 1)], at
+        else:
+            self.told = STATE * first + offset + since, at
 
     def add(self, x, y, r, t):
         if len(x):
-            self.hitboxes.setdefault(self.key, []).append(np.stack([x, y, r, t]).astype(np.float32))
+            which = self.told or (np.full(len(x), -1), np.zeros(len(x)))
+            self.hitboxes.setdefault(self.key, []).append(np.stack([x, y, r, t, *which]).astype(np.float32))
+        self.told = None
 
 
 def by_move(p, window, stats=None, enabled=ALL, off=frozenset(), projectiles=(), edges=None, stun=0, spent=None):
-    """{move key: [(forward, up, radius, frame)...] as an array of 4 rows}, for the same as compute()."""
+    """{move key: hitboxes}, for the same as compute(). 6 rows: forward, up, radius, frame, which state and frame of the move
+    it is (see frames_in, -1 if not known), and how far forward the attacker is then."""
     stats = stats or stats_module.FALLBACK[p.character]
-    lag, listed = frozen(p), Listed()
+    lag, listed = frozen(p), Listed(p.character)
     if lag < window:
         free = copy.copy(p)
         free.hitlag_left = 0

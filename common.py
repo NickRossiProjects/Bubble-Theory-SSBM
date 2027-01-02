@@ -51,6 +51,9 @@ def add_arguments(ap):
                     help="show how many frames each stunned character has left before they can act")
     ap.add_argument("--combo-list", action="store_true",
                     help="while someone is in hitstun, list the moves that hit in time whatever their DI at the side of the picture")
+    ap.add_argument("--combo-kos", action="store_true", help="list only those of them that KO or may KO")
+    ap.add_argument("--neutral-kos", action="store_true",
+                    help="while nobody is stunned, list the moves that would KO the opponent from where they are now, if they hit")
     ap.add_argument("--combo", action="store_true",
                     help="say whether the opponent can hit them before that runs out")
     ap.add_argument("--trail", action="store_true",
@@ -101,6 +104,8 @@ def add_arguments(ap):
     ap.add_argument("--outline-width", type=int, default=1, help="edge thickness, 1-12")
     ap.add_argument("--di-lines", action="store_true",
                     help="draw the predicted path of characters in hitstun (also while paused)")
+    ap.add_argument("--list-ports", type=int, nargs="+", choices=(1, 2, 3, 4), default=[1, 2, 3, 4],
+                    help="whose moves --combo-list and --neutral-kos list (default: all)")
     ap.add_argument("--di-ports", type=int, nargs="+", choices=(1, 2, 3, 4), default=[1, 2, 3, 4],
                     help="whose DI lines and range to draw (default: all)")
     ap.add_argument("--di-range", action="store_true",
