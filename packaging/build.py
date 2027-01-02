@@ -34,7 +34,12 @@ def licences(folder):
             target = folder / f"{name} {d.version}" / "_".join(f.parts[-2:])
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(f.locate(), target)
-        if not found:
+        kept = HERE / f"{name} license.txt"                   # from its source code: the package leaves it out
+        if not found and kept.is_file():
+            target = folder / f"{name} {d.version}" / "LICENSE"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(kept, target)
+        elif not found:
             without.append(name)
             stated = d.metadata["License-Expression"] or d.metadata["License"] or ", ".join(
                 c for c in d.metadata.get_all("Classifier") or [] if c.startswith("License")) or "see its website"

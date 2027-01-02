@@ -1,5 +1,6 @@
 # Changelog
 
+- **v1.12** The Windows download includes the license text of peppi-py, which its package leaves out.
 - **v1.11** The lists of moves are always the same width.
 - **v1.10** The frames to spare are steady: they count down without jumping about, moves keep their place in the list, and rows no longer
   blink. The same for *Can a Follow-Up Hit in Time?*
